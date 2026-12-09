@@ -28,7 +28,7 @@ etbs のプラグイン共通ルールと既知の罠は `~/.claude/etbs-plugin-
 ★ 置き場を増やしたら（JS/CSS の読み込みで `ACGD_VERSION` を作るなど）この節を直すこと。
 ★ JS/CSS のキャッシュ用の版数は **`filemtime()`（ファイルの更新時刻）** を使う（仕様書 3.7）。`ACGD_VERSION` は作らないので、置き場は上の2つのまま。
 
-★★ **版数は実装の PR で上げない。** 公式ディレクトリへは SVN へ commit した瞬間に配信される。その commit は人が行う。
+★★ **版数は実装の PR で上げない。** 公式ディレクトリへは SVN へ commit した瞬間に配信される。その commit は、実行の直前に担当者の承認を得てから行う（2026-12-09〜・`~/.claude/etbs-plugin-rules.md` 第4節）。
 版数上げは人が判断して行う（etbs-plugin-rules.md の運用）。
 
 ## 言語・コメント
