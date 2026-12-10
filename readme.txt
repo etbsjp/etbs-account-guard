@@ -4,7 +4,7 @@ Donate link:       https://etbs.jp/product/donate/
 Tags:              security, login, username, user enumeration, rest api
 Requires PHP:      7.3
 Tested up to:      7.2
-Stable tag:        1.3.1
+Stable tag:        1.4.0
 License:           GPL-2.0-or-later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -173,6 +173,7 @@ When the server (or another plugin) asks for its own BASIC sign-in on the same a
 
 == Changelog ==
 
+= 1.4.0 =
 * [ New Feature ] Added the Hardening tab, which turns off the random post address of WordPress 7.2 (`/random/`) by default. To use the address, uncheck it on the tab.
 * [ New Feature ] Added a warning on the Hardening tab when a live site has `WP_ENVIRONMENT_TYPE` set to `local`.
 

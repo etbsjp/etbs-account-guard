@@ -2053,7 +2053,7 @@ msgstr "対応は不要です。"
 #: inc/class-acgd-settings.php:1667
 #, php-format
 msgid "This site is set as a local environment (%1$s is %2$s), so error messages may be shown to visitors."
-msgstr "このサイトはローカル環境（パソコン上で作業するための環境）として設定されている（%1$s が %2$s）ため、訪問者にエラーメッセージが表示されるおそれがあります。"
+msgstr "このサイトはローカル環境 (パソコン上で作業するための環境) として設定されている (%1$s が %2$s) ため、訪問者にエラーメッセージが表示されるおそれがあります。"
 
 #. translators: %s: name of the constant, WP_DEBUG
 #: inc/class-acgd-settings.php:1684
