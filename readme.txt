@@ -66,13 +66,15 @@ On the Two-Step Verification tab of Settings > ETBS Account Guard, you can requi
 * **Denial log** – Wrong or expired codes, limits, refused sign-ins, failed emails and discarded sessions are added to the Denial Log tab.
 * If its settings are broken, it still asks users set to a code and users who can manage options for a code (others can sign in) and shows a warning. Unlike Access Restriction, it never turns itself off.
 
+= Hardening tab =
+
+Turns off the `/random/` address of WordPress 7.2 and warns when a live site is set as a local environment.
+
 = Emergency switch =
 
 If Access Restriction ever locks everyone out, add `define( 'ACGD_DISABLE_RESTRICTION', true );` to `wp-config.php`. This stops Access Restriction only; Login Name Protection keeps working.
 
 If nobody can sign in because verification codes do not arrive, add `define( 'ACGD_DISABLE_TWO_STEP', true );` to `wp-config.php`. This stops Two-Step Verification only; Access Restriction and Login Name Protection keep working. Define it also on a copy of your site whose email sending is turned off. When the switch is taken off again, users who need a code and signed in while it was on are signed out once on their next request. The two switches are independent. While a switch is on, a warning is shown on the admin screens.
-
-The Hardening tab turns off the `/random/` address of WordPress 7.2 and warns when a live site is set as a local environment.
 
 = What it does not do =
 
