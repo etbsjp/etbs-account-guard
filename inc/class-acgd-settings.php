@@ -4,11 +4,11 @@
  * 設定画面「設定 > ETBS Account Guard」（画面ID settings_page_etbs-account-guard）。
  *
  * The screen is built as tabs, added to get_tabs() with one renderer each: Login Name Protection (1.0.0),
- * Access Restriction and Denial Log (1.1.0), and Two-Step Verification (1.3.0; its body is
- * ACGD_Two_Step::render_settings_tab(), and the tab is not added on multisite).
+ * Access Restriction and Denial Log (1.1.0), Two-Step Verification (1.3.0; its body is
+ * ACGD_Two_Step::render_settings_tab(), and the tab is not added on multisite), and Hardening (1.4.0).
  * 画面はタブの形で作る。get_tabs() に項目を足し、それぞれに描画関数を持たせる：
  * 「ログイン名の保護」（1.0.0）、「アクセス制限」「拒否の記録」（1.1.0）、「2段階認証」（1.3.0。中身は
- * ACGD_Two_Step::render_settings_tab()。マルチサイトではタブ自体を足さない）。
+ * ACGD_Two_Step::render_settings_tab()。マルチサイトではタブ自体を足さない）、「その他の強化」（1.4.0）。
  *
  * @package etbs-account-guard
  */
@@ -68,6 +68,22 @@ class ACGD_Settings {
 	 * @var string
 	 */
 	const ACCESS_SECTIONS = 'etbs-account-guard-access';
+
+	/**
+	 * Settings group of the Hardening tab (the option_page value sent to options.php).
+	 * 「その他の強化」タブの設定グループ（options.php へ送る option_page の値）。
+	 *
+	 * @var string
+	 */
+	const HARDENING_GROUP = 'acgd_hardening';
+
+	/**
+	 * Page ID of the Settings API sections of the Hardening tab.
+	 * 「その他の強化」タブの Settings API のセクションを束ねるページID。
+	 *
+	 * @var string
+	 */
+	const HARDENING_SECTIONS = 'etbs-account-guard-hardening';
 
 	/**
 	 * Maximum number of users listed in item h, and in the "resulting restricted users" list of the Access
@@ -132,6 +148,7 @@ class ACGD_Settings {
 		add_action( 'admin_menu', array( __CLASS__, 'register_page' ) );
 		add_action( 'admin_init', array( __CLASS__, 'register_settings' ) );
 		add_action( 'admin_init', array( __CLASS__, 'register_access_restriction_settings' ) );
+		add_action( 'admin_init', array( __CLASS__, 'register_hardening_settings' ) );
 	}
 
 	/**
@@ -149,7 +166,8 @@ class ACGD_Settings {
 		if ( ACGD_Two_Step::is_available() ) {
 			$tabs[ ACGD_Two_Step::TAB ] = __( 'Two-Step Verification', 'etbs-account-guard' );
 		}
-		$tabs['log'] = __( 'Denial Log', 'etbs-account-guard' );
+		$tabs['hardening'] = __( 'Hardening', 'etbs-account-guard' );
+		$tabs['log']       = __( 'Denial Log', 'etbs-account-guard' );
 
 		return $tabs;
 	}
@@ -471,6 +489,8 @@ class ACGD_Settings {
 				self::render_access_tab();
 			} elseif ( ACGD_Two_Step::TAB === $current ) {
 				ACGD_Two_Step::render_settings_tab();
+			} elseif ( 'hardening' === $current ) {
+				self::render_hardening_tab();
 			} elseif ( 'log' === $current ) {
 				self::render_log_tab();
 			}
@@ -1496,6 +1516,283 @@ class ACGD_Settings {
 			);
 			?>
 		</p>
+		<?php
+	}
+
+	/*-------------------------------------------*/
+	/* Hardening tab / 「その他の強化」タブ
+	/*-------------------------------------------*/
+
+	/**
+	 * Registers the option, the section and the field of the Hardening tab (docs/spec.md 8).
+	 * 「その他の強化」タブのオプション・セクション・項目を登録する（docs/spec.md 8）。
+	 *
+	 * The option is saved by core's options.php, so it never appears in an update_option() search (see
+	 * uninstall.php). Before WordPress 7.2 the switch has nothing to stop, so the section and the field are not
+	 * added and the saved value is left as it is.
+	 * このオプションは本体の options.php が保存するので、update_option() を検索しても現れない（uninstall.php を参照）。
+	 * 7.2 より前はスイッチで止める対象が無いので、セクションと項目を足さず、保存した値もそのまま残す。
+	 *
+	 * @return void
+	 */
+	public static function register_hardening_settings() {
+		register_setting(
+			self::HARDENING_GROUP,
+			ACGD_Hardening::OPTION,
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array( __CLASS__, 'sanitize_hardening_settings' ),
+				'show_in_rest'      => false,
+			)
+		);
+
+		if ( ! ACGD_Hardening::is_random_supported() ) {
+			return;
+		}
+
+		add_settings_section(
+			'acgd_hardening_items',
+			__( 'WordPress features', 'etbs-account-guard' ),
+			'__return_false',
+			self::HARDENING_SECTIONS
+		);
+
+		add_settings_field(
+			'acgd_hardening_block_random',
+			// do_settings_fields() prints the title as it is, so escape it here. / do_settings_fields() は見出しをそのまま出すので、ここでエスケープする。
+			esc_html__( 'Random post address', 'etbs-account-guard' ),
+			array( __CLASS__, 'render_hardening_random_field' ),
+			self::HARDENING_SECTIONS,
+			'acgd_hardening_items'
+		);
+	}
+
+	/**
+	 * Keeps only the known switches of the Hardening tab, as booleans.
+	 * 「その他の強化」タブの既知のスイッチだけを、真偽値にして残す。
+	 *
+	 * An unchecked checkbox is not sent at all, so a missing key means off.
+	 * チェックの外れたチェックボックスは送られないので、キーが無いことは OFF を意味する。
+	 *
+	 * @param mixed $input Submitted value. / 送信された値。
+	 * @return bool[] Switch name => enabled. / スイッチ名 => 有効かどうか。
+	 */
+	public static function sanitize_hardening_settings( $input ) {
+		if ( ! is_array( $input ) ) {
+			$input = array();
+		}
+
+		$output = array();
+		foreach ( array_keys( ACGD_Hardening::get_defaults() ) as $key ) {
+			$output[ $key ] = ! empty( $input[ $key ] );
+		}
+
+		return $output;
+	}
+
+	/**
+	 * Prints the Hardening tab: the environment check, then the switch (WordPress 7.2 or later only).
+	 * 「その他の強化」タブを出力する（環境の確認、その下にスイッチ。スイッチは 7.2 以降だけ）。
+	 *
+	 * The environment check comes first because it is shown on every version of WordPress, and the switch only
+	 * on some (design-rules: items shown only under some conditions go last).
+	 * 環境の確認はどの版でも出し、スイッチは一部の版でしか出さないため、確認を先に置く
+	 * （design-rules：条件によって出ない項目は末尾）。
+	 *
+	 * @return void
+	 */
+	private static function render_hardening_tab() {
+		// line-break: strict keeps small kana such as "ッ" from starting a line in Japanese (it broke "チェ／ック" and
+		// "メ／ッセージ" in this tab). Only this tab, so the other tabs look as before.
+		// line-break: strict で、日本語の小書きの仮名（「ッ」など）が行頭に来ないようにする（このタブで「チェ／ック」
+		// 「メ／ッセージ」と改行されていた）。このタブだけに当て、他のタブの見た目は変えない。
+		?>
+		<div style="line-break:strict;">
+		<p><?php esc_html_e( 'Other measures that protect a live site.', 'etbs-account-guard' ); ?></p>
+		<?php
+		self::render_environment_section();
+
+		if ( ! ACGD_Hardening::is_random_supported() ) {
+			echo '</div>';
+			return;
+		}
+		// Keeps the gap between the two groups wider than the gaps inside them; without it the heading of the form
+		// looks attached to the box above. This margin collapses with the bottom margin of the box and the top
+		// margin of the heading, so nothing visible may come before the heading inside the form.
+		// It is on the form, not under the box, so no space is left over when the form is not shown (before 7.2).
+		// グループ間の間隔をグループ内の間隔より広く保つ。無いとフォームの見出しが上の箱にくっついて見える。
+		// この margin は箱の下と見出しの上の margin と相殺されるので、フォームの中で見出しより前に見える要素を置かないこと。
+		// 箱の下ではなくフォームに付けるのは、フォームを出さない 7.2 より前で余白を残さないため。
+		?>
+		<form method="post" action="options.php" style="margin-top:45px;">
+			<?php
+			settings_fields( self::HARDENING_GROUP );
+			do_settings_sections( self::HARDENING_SECTIONS );
+			submit_button();
+			?>
+		</form>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Prints the environment type check (docs/spec.md 8, item 2). Display only: nothing is changed.
+	 * 環境の種類の確認を出力する（docs/spec.md 8 の項目2）。表示だけで、何も変更しない。
+	 *
+	 * @return void
+	 */
+	private static function render_environment_section() {
+		?>
+		<h2><?php esc_html_e( 'Environment type', 'etbs-account-guard' ); ?></h2>
+		<?php
+		if ( ! ACGD_Hardening::needs_environment_warning() ) {
+			?>
+			<div class="notice notice-success inline">
+				<p>
+					<?php
+					// Joined without a space in languages that do not use one. / 空白を使わない言語では空白なしでつなぐ。
+					echo wp_kses(
+						acgd_join_sentences(
+							array(
+								sprintf(
+									/* translators: %s: environment type of this site, such as production */
+									esc_html__( 'The environment type of this site is %s.', 'etbs-account-guard' ),
+									self::code( ACGD_Hardening::get_environment_type() )
+								),
+								esc_html__( 'No action is needed.', 'etbs-account-guard' ),
+							)
+						),
+						acgd_allowed_sentence_html()
+					);
+					?>
+				</p>
+			</div>
+			<?php
+			return;
+		}
+		// The side padding is kept wider than the gap between the paragraphs inside (design-rules: the inner padding of a
+		// box is a gap outside the group). With core's 12px, only about 10px was left on the right at 390px.
+		// 左右の内側の余白を、箱の中の段落の間隔より広く保つ（design-rules：箱の内側の余白はグループ外の余白）。
+		// 本体の 12px のままだと、390px で右に 10px ほどしか残らなかった。
+		?>
+		<div class="notice notice-warning inline" style="padding-left:16px;padding-right:16px;">
+			<p>
+				<strong>
+					<?php
+					echo wp_kses(
+						sprintf(
+							/* translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: its value, local */
+							esc_html__( 'This site is set as a local environment (%1$s is %2$s), so error messages may be shown to visitors.', 'etbs-account-guard' ),
+							self::code( 'WP_ENVIRONMENT_TYPE' ),
+							self::code( 'local' )
+						),
+						self::allowed_field_html()
+					);
+					?>
+				</strong>
+			</p>
+			<p>
+				<?php
+				// Joined without a space in languages that do not use one. / 空白を使わない言語では空白なしでつなぐ。
+				echo wp_kses(
+					acgd_join_sentences(
+						array(
+							sprintf(
+								/* translators: %s: name of the constant, WP_DEBUG */
+								esc_html__( 'From WordPress 7.2, this turns on debug mode unless %s is defined, and error messages and file paths of the server are shown to visitors.', 'etbs-account-guard' ),
+								self::code( 'WP_DEBUG' )
+							),
+							sprintf(
+								/* translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: the value to set, production */
+								esc_html__( 'In wp-config.php, set %1$s to %2$s.', 'etbs-account-guard' ),
+								self::code( 'WP_ENVIRONMENT_TYPE' ),
+								self::code( 'production' )
+							),
+						)
+					),
+					acgd_allowed_sentence_html()
+				);
+				?>
+			</p>
+			<p>
+				<?php
+				// The stopgap only hides errors; the warning looks at WP_ENVIRONMENT_TYPE alone, so say that it stays
+				// (otherwise an admin who took this route cannot tell whether it worked).
+				// 応急処置はエラーの表示を止めるだけ。警告は WP_ENVIRONMENT_TYPE だけを見るので、警告が残ることを書く
+				// （書かないと、この方法を選んだ管理者は効いたのかを判断できない）。
+				echo wp_kses(
+					acgd_join_sentences(
+						array(
+							sprintf(
+								/* translators: %s: line to add to wp-config.php, define( 'WP_DEBUG', false ); */
+								esc_html__( 'If you cannot change it right away, add %s to stop showing errors.', 'etbs-account-guard' ),
+								self::code( "define( 'WP_DEBUG', false );" )
+							),
+							sprintf(
+								/* translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: the value to set, production */
+								esc_html__( 'This warning stays until %1$s is set to %2$s.', 'etbs-account-guard' ),
+								self::code( 'WP_ENVIRONMENT_TYPE' ),
+								self::code( 'production' )
+							),
+						)
+					),
+					acgd_allowed_sentence_html()
+				);
+				?>
+			</p>
+			<p><?php esc_html_e( 'If you do not edit the server files yourself, send this message to whoever maintains your site.', 'etbs-account-guard' ); ?></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Prints the switch that stops /random/ (docs/spec.md 8, item 1).
+	 * /random/ を止めるスイッチを出力する（docs/spec.md 8 の項目1）。
+	 *
+	 * @return void
+	 */
+	public static function render_hardening_random_field() {
+		$input_id = 'acgd-hardening-block-random';
+
+		// What it is and the default, what happens either way (as measured on WordPress 7.2), and when to uncheck it.
+		// 何か・既定、どちらの状態で何が起きるか（WordPress 7.2 での実測どおり）、いつ外すか、の順。
+		$descriptions = array(
+			esc_html__( 'Most sites do not use the random post addresses, so this plugin turns them off by default.', 'etbs-account-guard' ),
+			sprintf(
+				/* translators: 1: address of the random post, /random/, 2: the same with a query string, /?random=1 */
+				esc_html__( 'While checked, %1$s shows a "Page not found" screen and %2$s shows the home page; while unchecked, visitors who open them are sent to a randomly chosen published post.', 'etbs-account-guard' ),
+				self::code( '/random/' ),
+				self::code( '/?random=1' )
+			),
+			esc_html__( 'Uncheck this only if your site links to these addresses.', 'etbs-account-guard' ),
+		);
+
+		// One paragraph per sentence, each with an id; the checkbox lists them in aria-describedby.
+		// 1文につき1段落とし、それぞれに id を付ける。チェックボックスは aria-describedby でそれらを列挙する。
+		$description_ids = array();
+		foreach ( array_keys( $descriptions ) as $index ) {
+			$description_ids[] = $input_id . '-description-' . ( $index + 1 );
+		}
+		?>
+		<fieldset>
+			<legend class="screen-reader-text"><span><?php esc_html_e( 'Random post address', 'etbs-account-guard' ); ?></span></legend>
+			<label for="<?php echo esc_attr( $input_id ); ?>">
+				<input type="checkbox" id="<?php echo esc_attr( $input_id ); ?>" name="<?php echo esc_attr( ACGD_Hardening::OPTION . '[block_random]' ); ?>" value="1" aria-describedby="<?php echo esc_attr( implode( ' ', $description_ids ) ); ?>" <?php checked( ACGD_Hardening::is_enabled( 'block_random' ) ); ?> />
+				<?php
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: address of the random post, /random/ */
+						esc_html__( 'Turn off the random post address (%s) added in WordPress 7.2', 'etbs-account-guard' ),
+						self::code( '/random/' )
+					),
+					self::allowed_field_html()
+				);
+				?>
+			</label>
+			<?php foreach ( $descriptions as $index => $sentence ) : ?>
+				<p class="description" id="<?php echo esc_attr( $description_ids[ $index ] ); ?>"><?php echo wp_kses( $sentence, self::allowed_field_html() ); ?></p>
+			<?php endforeach; ?>
+		</fieldset>
 		<?php
 	}
 

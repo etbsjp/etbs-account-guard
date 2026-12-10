@@ -66,6 +66,10 @@ On the Two-Step Verification tab of Settings > ETBS Account Guard, you can requi
 * **Denial log** – Wrong or expired codes, limits, refused sign-ins, failed emails and discarded sessions are added to the Denial Log tab.
 * If its settings are broken, it still asks users set to a code and users who can manage options for a code (others can sign in) and shows a warning. Unlike Access Restriction, it never turns itself off.
 
+= Hardening tab =
+
+Turns off the `/random/` address of WordPress 7.2 and warns when a live site is set as a local environment.
+
 = Emergency switch =
 
 If Access Restriction ever locks everyone out, add `define( 'ACGD_DISABLE_RESTRICTION', true );` to `wp-config.php`. This stops Access Restriction only; Login Name Protection keeps working.
@@ -141,6 +145,16 @@ First click "Send a confirmation code" at the top of the tab (or in the Two-Step
 
 A session of a user who needs a code is kept only if it went through the code (or was created inside such a session). Sessions from before the feature was turned on, and sessions created by other plugins' sign-in methods, are signed out on their next request. The `acgd_two_step_session_exempt` filter can keep them.
 
+= What does the Hardening tab do? =
+
+**Random post address** – WordPress 7.2 added `/random/` and `/?random=1`, which send visitors to a randomly chosen published post. This plugin turns them off by default, also on sites that only updated the plugin. To use them, uncheck "Random post address" on the Hardening tab and save. The rewrite rules are rebuilt without editing `.htaccess`, and deactivating the plugin brings the addresses back. Before WordPress 7.2, the switch is not shown.
+
+**Environment type** – From WordPress 7.2, when `WP_ENVIRONMENT_TYPE` is `local` and `WP_DEBUG` is not defined, debug mode is turned on, so error messages and file paths of the server are shown to visitors. The tab warns when `WP_ENVIRONMENT_TYPE` is `local` on a site whose address is not a local one (`localhost`, `127.0.0.1`, `::1`, `*.local` or `*.test`). It only shows the warning. Set `WP_ENVIRONMENT_TYPE` to `production` in `wp-config.php`. If you cannot change it right away, adding `define( 'WP_DEBUG', false );` stops showing errors, but the warning stays until `WP_ENVIRONMENT_TYPE` is set to `production`.
+
+= Do application passwords go through Two-Step Verification? =
+
+No. They keep working for the REST API and XML-RPC without a code, and can only be created while signed in. From WordPress 7.2, the user receives an email when an application password is created for their account.
+
 = Does it work on multisite? =
 
 Two-Step Verification is not available on multisite: the login cookie can be shared across the network, so a site without it would let people in. The other features work as before.
@@ -158,6 +172,9 @@ When the server (or another plugin) asks for its own BASIC sign-in on the same a
 5. The Denial Log tab, listing denied sign-ins and requests with the date and time, user, IP address and where it happened.
 
 == Changelog ==
+
+* [ New Feature ] Added the Hardening tab, which turns off the random post address of WordPress 7.2 (`/random/`) by default. To use the address, uncheck it on the tab.
+* [ New Feature ] Added a warning on the Hardening tab when a live site has `WP_ENVIRONMENT_TYPE` set to `local`.
 
 = 1.3.1 =
 * [ Bug Fix ] Fixed the receive diagnosis reporting success when the server's own BASIC authentication covered only the login and admin screens. If you use or plan to use BASIC authentication mode, run the receive diagnosis again after updating.
