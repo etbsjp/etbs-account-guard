@@ -160,6 +160,11 @@ class HardeningTest extends TestCase {
 				'hook'                => 'deactivate_etbs-account-guard.php',
 				'expected'            => null,
 			),
+			array(
+				'test_condition_name' => '有効化フック => 含まない（停止時に外すフックの一覧ではないため）',
+				'hook'                => 'activate_etbs-account-guard.php',
+				'expected'            => null,
+			),
 		);
 
 		foreach ( $test_cases as $case ) {
@@ -299,6 +304,55 @@ class HardeningTest extends TestCase {
 			unset( $GLOBALS['wp_version'] );
 		} else {
 			$GLOBALS['wp_version'] = $saved_wp_version;
+		}
+	}
+
+	/**
+	 * Tests ACGD_Hardening::on_activation(): the rewrite rules version is dropped (so the next wp_loaded rebuilds
+	 * the rules) and nothing else is touched.
+	 * ACGD_Hardening::on_activation() のテスト。書き換えルール用の版数を消し（次の wp_loaded で作り直させる）、
+	 * ほかには触らないこと。
+	 *
+	 * @return void
+	 */
+	public function test_on_activation() {
+		$settings = array( 'block_random' => false );
+		$rules    = array( 'random/?$' => 'index.php?random=1' );
+
+		$test_cases = array(
+			array(
+				'test_condition_name' => '停止フックを通らずに外れた後の再有効化（版数が残っている）場合 => 版数だけ消す',
+				'options'             => array(
+					'rewrite_rules'                  => $rules,
+					'acgd_hardening_rewrite_version' => '1.4.0|7.2|1',
+					'acgd_hardening'                 => $settings,
+				),
+				'expected'            => array(
+					'rewrite_rules'  => $rules,
+					'acgd_hardening' => $settings,
+				),
+			),
+			array(
+				'test_condition_name' => '版数が無い（初めての有効化）場合 => 何も変わらない',
+				'options'             => array( 'rewrite_rules' => $rules ),
+				'expected'            => array( 'rewrite_rules' => $rules ),
+			),
+		);
+
+		foreach ( $test_cases as $case ) {
+			acgd_test_reset_options();
+			acgd_test_reset_hooks();
+			ACGD_Hardening::init();
+			foreach ( $case['options'] as $name => $value ) {
+				acgd_test_set_option( $name, $value );
+			}
+
+			// Positive control: init() registers the activation hook. / 陽性対照：init() が有効化フックを登録する。
+			$this->assertSame( 10, has_filter( 'activate_etbs-account-guard.php', array( 'ACGD_Hardening', 'on_activation' ) ), $case['test_condition_name'] . '（有効化フックが登録されている）' );
+
+			ACGD_Hardening::on_activation();
+
+			$this->assertSame( $case['expected'], $GLOBALS['acgd_test_options'], $case['test_condition_name'] . '（残るオプション）' );
 		}
 	}
 

@@ -376,6 +376,20 @@ if ( ! function_exists( 'register_deactivation_hook' ) ) {
 	}
 }
 
+if ( ! function_exists( 'register_activation_hook' ) ) {
+	/**
+	 * Minimal stub of register_activation_hook(): adds the callback to "activate_<file name>" like core.
+	 * register_activation_hook() の最小スタブ。本体と同じく "activate_<ファイル名>" にコールバックを登録する。
+	 *
+	 * @param string   $file     Plugin file. / プラグインのファイル。
+	 * @param callable $callback Callback. / コールバック。
+	 * @return void
+	 */
+	function register_activation_hook( $file, $callback ) {
+		add_filter( 'activate_' . basename( $file ), $callback );
+	}
+}
+
 if ( ! function_exists( 'delete_option' ) ) {
 	/**
 	 * Minimal stub of delete_option(), backed by $GLOBALS['acgd_test_options'].

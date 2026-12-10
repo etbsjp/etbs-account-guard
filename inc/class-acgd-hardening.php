@@ -58,12 +58,14 @@ class ACGD_Hardening {
 			add_filter( $hook[0], $hook[1], $hook[2] );
 		}
 
+		register_activation_hook( ACGD_PLUGIN_FILE, array( __CLASS__, 'on_activation' ) );
 		register_deactivation_hook( ACGD_PLUGIN_FILE, array( __CLASS__, 'on_deactivation' ) );
 	}
 
 	/**
-	 * Returns the hooks that init() adds on WordPress 7.2 or later (the deactivation hook is not included).
-	 * 7.2 以降で init() が登録するフックを返す（停止フックは含まない）。
+	 * Returns the hooks that init() adds on WordPress 7.2 or later (the activation and deactivation hooks are not
+	 * included).
+	 * 7.2 以降で init() が登録するフックを返す（有効化・停止のフックは含まない）。
 	 *
 	 * init() adds them and remove_hooks() takes them off from this same list: remove_filter() does nothing
 	 * unless the callback and the priority both match the ones used to add it.
@@ -265,6 +267,23 @@ class ACGD_Hardening {
 
 		flush_rewrite_rules( false );
 		update_option( self::REWRITE_VERSION_OPTION, $current, true );
+	}
+
+	/**
+	 * On activation, drops the rewrite rules version so that the next wp_loaded rebuilds the rules.
+	 * 有効化のときに書き換えルール用の版数を消し、次の wp_loaded でルールを作り直させる。
+	 *
+	 * The plugin can be turned off without its deactivation hook (its folder renamed or removed, or
+	 * active_plugins edited). The version written before then is left, and the rules built while the plugin was
+	 * off (with /random/) would be kept after activating it again, because the saved version still matches.
+	 * プラグインは停止フックを通らずに外れることがある（フォルダの改名・削除、active_plugins の書き換え）。
+	 * その前に書いた版数が残り、再び有効にしても保存値が一致するので、外れていた間に作られた（/random/ 入りの）
+	 * ルールがそのまま残ってしまう。
+	 *
+	 * @return void
+	 */
+	public static function on_activation() {
+		delete_option( self::REWRITE_VERSION_OPTION );
 	}
 
 	/**

@@ -39,6 +39,14 @@
  *   （1.3.0・2段階認証・オプション）権限ごとの方式と、端末を信頼する日数。利用者が「2段階認証」タブで
  *   設定した値（docs/spec.md 7.14）。上の設定と同じ理由で残す。register_setting() で登録しているため、
  *   update_option() を検索しても現れない。
+ * - `acgd_hardening` (1.4.0, Hardening, option) … the switch that stops the random post address of WordPress
+ *   7.2 (`/random/`), set by the user on the Hardening tab (docs/spec.md 8). A value the user chose; kept for
+ *   the same reason as the settings above, so a site that turned it off finds it off again after reinstalling.
+ *   Registered with register_setting(), so it never shows up in an update_option() search.
+ *   （1.4.0・その他の強化・オプション）WordPress 7.2 のランダムな記事のアドレス（`/random/`）を止める
+ *   スイッチ。利用者が「その他の強化」タブで設定した値（docs/spec.md 8）。上の設定と同じ理由（利用者が
+ *   選んだ値）で残す。OFF にしていたサイトは、入れ直しても OFF のまま戻る。register_setting() で登録して
+ *   いるため、update_option() を検索しても現れない。
  * - `acgd_two_step_method` user meta (1.3.0) … one user's own method ('follow', 'none' or 'email'), set on
  *   that user's edit screen. A value the user set, per user; kept for the same reason.
  *   （1.3.0）ユーザーメタ `acgd_two_step_method`。ユーザー自身の方式（'follow'・'none'・'email'）。
@@ -55,7 +63,7 @@
  *   セッションの期限切れやログアウトで本体がセッションごと（印ごと）消す。このプラグインが無くなれば
  *   何もしないキーのために本体のメタを書き換えると、セッションを壊すおそれがあるため触らない。
  *
- * Deleted / 消すもの（一時状態。例外として `acgd_hardening` の設定値も）:
+ * Deleted / 消すもの（一時状態）:
  * - `external_updates-etbs-account-guard` (site option) … update check state left behind by
  *   plugin-update-checker, a library that a previous self-distributed build of this plugin bundled (the
  *   wordpress.org build does not; self-updaters are not allowed there). On a site upgraded from that build,
@@ -151,17 +159,6 @@
  *   ユーザーごとの送信の記録・受信確認の印（docs/spec.md 7.2）。どれも数分〜1時間の寿命で、中身の時刻で
  *   判定し、次のログインで作り直される。利用者が設定したものではない。名前にハッシュやユーザー ID を
  *   含むので、`_` を $wpdb->esc_like() で逃がした LIKE の1回で消す（逃がさないと `_` は任意の1文字になる）。
- * - `acgd_hardening` (1.4.0, Hardening, option) … the switch that stops the random post address of WordPress
- *   7.2 (`/random/`), set by the user on the Hardening tab. **An exception to policy A**: it is a value the user
- *   set, yet it is deleted, by the decision of issue #41 (docs/spec.md 3.6 and 8). Installing the plugin again
- *   starts from the default (stopped), which is the protected side, so losing it does no harm beyond one more
- *   click for a site that had turned it off. Registered with register_setting(), so it never shows up in an
- *   update_option() search.
- *   （1.4.0・その他の強化・オプション）WordPress 7.2 のランダムな記事のアドレス（`/random/`）を止める
- *   スイッチ。利用者が「その他の強化」タブで設定した値。**案Aの例外**で、利用者が設定した値だが、issue #41 の
- *   決定により消す（docs/spec.md 3.6・8）。入れ直すと既定（止める）＝塞がる側から始まるので、消す害は
- *   OFF にしていたサイトがもう一度切り替える手間だけ。register_setting() で登録しているため、
- *   update_option() を検索しても現れない。
  * - `acgd_hardening_rewrite_version` (1.4.0, Hardening, option) … what the saved rewrite rules were built for
  *   (this plugin's version, the WordPress version and the switch above). An internal record, rebuilt on the
  *   first request after installing again; nothing a user configured.
@@ -253,9 +250,8 @@ $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LI
 delete_metadata( 'user', 0, 'acgd_trusted_devices', '', true );
 delete_option( 'acgd_two_step_fault' );
 
-// Hardening (1.4.0, docs/spec.md 8): the switch (an exception to policy A, by issue #41) and the rewrite rules
-// version; see the docblock above.
-// その他の強化（1.4.0・docs/spec.md 8）：スイッチ（issue #41 の決定による案Aの例外）と書き換えルール用の版数。
-// 上の docblock を参照。
-delete_option( 'acgd_hardening' );
+// Hardening (1.4.0, docs/spec.md 8): only the rewrite rules version. The switch `acgd_hardening` is a value the
+// user set and is kept (policy A); see the docblock above.
+// その他の強化（1.4.0・docs/spec.md 8）：書き換えルール用の版数だけ。スイッチ `acgd_hardening` は利用者が
+// 設定した値なので残す（案A）。上の docblock を参照。
 delete_option( 'acgd_hardening_rewrite_version' );

@@ -2052,14 +2052,14 @@ msgstr "対応は不要です。"
 #. translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: its value, local
 #: inc/class-acgd-settings.php:1667
 #, php-format
-msgid "%1$s is %2$s, but the address of this site is not a local one."
-msgstr "%1$s が %2$s になっていますが、このサイトのアドレスはローカルのものではありません。"
+msgid "This site is set as a development environment (%1$s is %2$s), so error messages may be shown to visitors."
+msgstr "このサイトは開発用の環境として設定されている（%1$s が %2$s）ため、訪問者にエラーメッセージが表示されるおそれがあります。"
 
 #. translators: %s: name of the constant, WP_DEBUG
 #: inc/class-acgd-settings.php:1684
 #, php-format
 msgid "From WordPress 7.2, this turns on debug mode unless %s is defined, and error messages and file paths of the server are shown to visitors."
-msgstr "WordPress 7.2 以降では、%s を定義していない限りこの設定でデバッグモードがオンになり、エラーメッセージやサーバー内のファイルのパスが訪問者に表示されます。"
+msgstr "WordPress 7.2以降では、%s を定義していない限りこの設定でデバッグモードがオンになり、エラーメッセージやサーバー内のファイルのパスが訪問者に表示されます。"
 
 #. translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: the value to set, production
 #: inc/class-acgd-settings.php:1689
@@ -2079,11 +2079,19 @@ msgstr "すぐに変えられない場合は、%s を追加するとエラーの
 msgid "This warning stays until %1$s is set to %2$s."
 msgstr "ただし、この警告は %1$s を %2$s にするまで消えません。"
 
+#: inc/class-acgd-settings.php
+msgid "If you do not edit the server files yourself, send this message to whoever maintains your site."
+msgstr "サーバーのファイルをご自身で編集しない場合は、このメッセージをサイトの保守をしている方に送ってください。"
+
+#: inc/class-acgd-settings.php
+msgid "Most sites do not use these addresses, so this plugin turns them off by default."
+msgstr "ほとんどのサイトはこれらのアドレスを使わないため、このプラグインは既定で止めています。"
+
 #. translators: 1: address of the random post, /random/, 2: the same with a query string, /?random=1
-#: inc/class-acgd-settings.php:1740
+#: inc/class-acgd-settings.php
 #, php-format
-msgid "When unchecked, %1$s and %2$s send visitors to a randomly chosen published post."
-msgstr "チェックを外すと、%1$s と %2$s で、公開済みの記事からランダムに選んだ1件へ訪問者が転送されます。"
+msgid "While checked, %1$s shows a \"Page not found\" screen and %2$s shows the home page; while unchecked, visitors who open them are sent to a randomly chosen published post."
+msgstr "チェックを入れている間は、%1$s は「ページが見つかりません」を表示し、%2$s はトップページを表示します。チェックを外すと、開いた訪問者は公開済みの記事からランダムに選ばれた1件へ転送されます。"
 
 #: inc/class-acgd-settings.php:1744
 msgid "Uncheck this only if your site links to these addresses."
@@ -2093,4 +2101,4 @@ msgstr "サイトからこれらのアドレスへリンクしている場合だ
 #: inc/class-acgd-settings.php:1762
 #, php-format
 msgid "Turn off the random post address (%s) added in WordPress 7.2"
-msgstr "WordPress 7.2 で追加されたランダムな記事のアドレス (%s) を止める"
+msgstr "WordPress 7.2で追加されたランダムな記事のアドレス (%s) を止める"
