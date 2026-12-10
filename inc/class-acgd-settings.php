@@ -1610,8 +1610,15 @@ class ACGD_Settings {
 		if ( ! ACGD_Hardening::is_random_supported() ) {
 			return;
 		}
+		// Keeps the gap between the two groups wider than the gaps inside them; without it the heading of the form
+		// looks attached to the box above. This margin collapses with the bottom margin of the box and the top
+		// margin of the heading, so nothing visible may come before the heading inside the form.
+		// It is on the form, not under the box, so no space is left over when the form is not shown (before 7.2).
+		// グループ間の間隔をグループ内の間隔より広く保つ。無いとフォームの見出しが上の箱にくっついて見える。
+		// この margin は箱の下と見出しの上の margin と相殺されるので、フォームの中で見出しより前に見える要素を置かないこと。
+		// 箱の下ではなくフォームに付けるのは、フォームを出さない 7.2 より前で余白を残さないため。
 		?>
-		<form method="post" action="options.php">
+		<form method="post" action="options.php" style="margin-top:45px;">
 			<?php
 			settings_fields( self::HARDENING_GROUP );
 			do_settings_sections( self::HARDENING_SECTIONS );
