@@ -80,10 +80,12 @@ class ACGD_Hardening {
 			// /random/ を止める（filter_enable_random_content_redirect() を参照）。
 			array( 'wp_enable_random_content_redirect', array( __CLASS__, 'filter_enable_random_content_redirect' ), 10 ),
 
-			// Rebuild the rewrite rules when the plugin, WordPress or the switch has changed. At the end of
-			// wp_loaded, after other plugins have added their rules (see maybe_refresh_rewrite_rules()).
-			// プラグイン・本体・スイッチのどれかが変わったら書き換えルールを作り直す。他のプラグインがルールを
-			// 足し終えた、wp_loaded の最後で行う（maybe_refresh_rewrite_rules() を参照）。
+			// Rebuild the rewrite rules when the plugin, WordPress or the switch has changed, or when random rules
+			// have come back into the saved rules. At the end of wp_loaded, after other plugins have added their
+			// rules (see maybe_refresh_rewrite_rules()).
+			// プラグイン・本体・スイッチのどれかが変わったとき、または保存済みのルールに random のルールが戻ったときに
+			// 書き換えルールを作り直す。他のプラグインがルールを足し終えた、wp_loaded の最後で行う
+			// （maybe_refresh_rewrite_rules() を参照）。
 			array( 'wp_loaded', array( __CLASS__, 'maybe_refresh_rewrite_rules' ), PHP_INT_MAX ),
 
 			// Saving the tab with a changed value rebuilds them at once (from wp_loaded on; a save before it is
@@ -197,15 +199,24 @@ class ACGD_Hardening {
 	}
 
 	/**
-	 * Builds the rewrite rules version from its three parts. / 書き換えルール用の版数を3つの要素から組み立てる。
+	 * Builds the rewrite rules version from its parts. / 書き換えルール用の版数を要素から組み立てる。
 	 *
-	 * @param string $plugin_version Version of this plugin. / このプラグインの版数。
-	 * @param string $wp_version     Version of WordPress. / 本体の版数。
-	 * @param bool   $block_random   Whether /random/ is stopped. / /random/ を止めているか。
+	 * @param string $plugin_version         Version of this plugin. / このプラグインの版数。
+	 * @param string $wp_version             Version of WordPress. / 本体の版数。
+	 * @param bool   $block_random           Whether /random/ is stopped. / /random/ を止めているか。
+	 * @param string $random_rules_signature Signature of the random rules in the saved rules ('' when none; see
+	 *                                       get_rewrite_version()). Added only when not empty.
+	 *                                       保存済みのルールにある random のルールの署名（無ければ ''。
+	 *                                       get_rewrite_version() を参照）。空でないときだけ足す。
 	 * @return string Such as "1.4.0|7.2|1". / 例 "1.4.0|7.2|1"。
 	 */
-	public static function build_rewrite_version( $plugin_version, $wp_version, $block_random ) {
-		return implode( '|', array( (string) $plugin_version, (string) $wp_version, $block_random ? '1' : '0' ) );
+	public static function build_rewrite_version( $plugin_version, $wp_version, $block_random, $random_rules_signature = '' ) {
+		$parts = array( (string) $plugin_version, (string) $wp_version, $block_random ? '1' : '0' );
+		if ( '' !== $random_rules_signature ) {
+			$parts[] = $random_rules_signature;
+		}
+
+		return implode( '|', $parts );
 	}
 
 	/**
@@ -213,7 +224,18 @@ class ACGD_Hardening {
 	 *
 	 * The plugin version is read from the header of the main file, so no third place holds the version
 	 * (docs/spec.md 3.7).
+	 * While the redirect is really off (the result after all filters, not the switch), the version also carries
+	 * the signature of the random rules in the saved rules. The plugin can come back without its activation hook
+	 * (its folder renamed and renamed back, a restore from a backup), after the rules were rebuilt with the random
+	 * rules while it was away; the signature then differs from the one written after this plugin's own rebuild,
+	 * and the rules are rebuilt once. Random rules that stay after that rebuild (added by another plugin) are
+	 * written into the version, so they never cause a rebuild on every request.
 	 * プラグインの版数は本体ファイルのヘッダから読む。版数の置き場を3つ目に増やさないため（docs/spec.md 3.7）。
+	 * 転送が実際に無効な間（スイッチの値ではなく、すべてのフィルタを通った後の結果）は、保存済みのルールにある
+	 * random のルールの署名も版数に含める。プラグインは有効化フックを通らずに戻ることがある（フォルダを改名して
+	 * 戻す、バックアップから戻す）。外れていた間に random 入りのルールが作られていると、署名がこのプラグインの
+	 * 作り直しの後に書いたものと違うので、1回だけ作り直す。作り直しても残る random のルール（他のプラグインが
+	 * 足したもの）は版数に書かれるので、毎リクエスト作り直すことにはならない。
 	 *
 	 * @return string
 	 */
@@ -221,7 +243,46 @@ class ACGD_Hardening {
 		$header = get_file_data( ACGD_PLUGIN_FILE, array( 'Version' => 'Version' ) );
 		$wp     = isset( $GLOBALS['wp_version'] ) ? $GLOBALS['wp_version'] : '';
 
-		return self::build_rewrite_version( $header['Version'], $wp, self::is_enabled( 'block_random' ) );
+		// While the redirect is on, its rules belong in the saved rules: nothing to check.
+		// 転送が有効な間は、そのルールが保存済みのルールにあるのが正しいので、調べない。
+		$random_rules_signature = '';
+		if ( self::is_random_supported() && ! wp_is_random_content_redirect_enabled() ) {
+			$random_rules_signature = self::get_random_rules_signature( get_option( 'rewrite_rules' ) );
+		}
+
+		return self::build_rewrite_version( $header['Version'], $wp, self::is_enabled( 'block_random' ), $random_rules_signature );
+	}
+
+	/**
+	 * Returns a signature of the random rules in the given rewrite rules ('' when there are none).
+	 * 渡された書き換えルールにある random のルールの署名を返す（無ければ ''）。
+	 *
+	 * A random rule is told by its query: WordPress 7.2 builds every one of them as "index.php?random=1" or
+	 * "...&random=1", whatever the random base is. The regex (the key) is not used: a page, a term or a post
+	 * type with the slug "random" has "random" in its regex but not "random=1" in its query.
+	 * random のルールはクエリで見分ける。7.2 の本体は、random のベースが何であっても、どれも
+	 * "index.php?random=1" か "...&random=1" で作る。正規表現（キー）は使わない。スラッグが "random" の
+	 * 固定ページ・ターム・投稿タイプは、正規表現に "random" を含むが、クエリに "random=1" を含まないため。
+	 *
+	 * @param mixed $rules Saved rewrite rules: regex => query (not an array when there are none).
+	 *                     保存済みの書き換えルール。正規表現 => クエリ（無いときは配列でない）。
+	 * @return string MD5 of the random rules, or ''. / random のルールの MD5。無ければ ''。
+	 */
+	public static function get_random_rules_signature( $rules ) {
+		if ( ! is_array( $rules ) ) {
+			return '';
+		}
+
+		// Collect "regex => query" of the rules whose query asks for random content.
+		// クエリでランダムな記事を求めるルールの「正規表現 => クエリ」を集める。
+		$random_rules = array();
+		foreach ( $rules as $regex => $query ) {
+			if ( is_string( $query ) && preg_match( '/[?&]random=1(?:&|$)/', $query ) ) {
+				$random_rules[] = $regex . ' => ' . $query;
+			}
+		}
+
+		return $random_rules ? md5( implode( "\n", $random_rules ) ) : '';
 	}
 
 	/**
@@ -239,6 +300,9 @@ class ACGD_Hardening {
 	/**
 	 * Rebuilds the rewrite rules once when the rewrite rules version has changed (wp_loaded, and saving the tab).
 	 * 書き換えルール用の版数が変わっていたら、書き換えルールを1回だけ作り直す（wp_loaded と、タブの保存）。
+	 *
+	 * The version written after the rebuild is read again from the rebuilt rules (see get_rewrite_version()).
+	 * 作り直しの後に書く版数は、作り直したルールから読み直す（get_rewrite_version() を参照）。
 	 *
 	 * Does nothing before wp_loaded. There, flush_rewrite_rules() only postpones the rebuild to wp_loaded, so
 	 * writing the version at once would record a rebuild that has not happened: if the request then ends during
@@ -260,13 +324,17 @@ class ACGD_Hardening {
 			return;
 		}
 
-		$current = self::get_rewrite_version();
-		if ( ! self::is_rewrite_version_stale( get_option( self::REWRITE_VERSION_OPTION ), $current ) ) {
+		if ( ! self::is_rewrite_version_stale( get_option( self::REWRITE_VERSION_OPTION ), self::get_rewrite_version() ) ) {
 			return;
 		}
 
 		flush_rewrite_rules( false );
-		update_option( self::REWRITE_VERSION_OPTION, $current, true );
+
+		// Read after the rebuild: random rules that another plugin keeps adding must be in the version, or the
+		// next request would rebuild again, and so on for every request.
+		// 作り直しの後に読む。他のプラグインが足し続ける random のルールを版数に含めないと、次のリクエストでまた
+		// 作り直し、以後毎リクエスト作り直すことになる。
+		update_option( self::REWRITE_VERSION_OPTION, self::get_rewrite_version(), true );
 	}
 
 	/**

@@ -218,8 +218,10 @@ if ( ! defined( 'ACGD_PLUGIN_FILE' ) ) {
 }
 
 /**
- * Clears the hook registry and the call log of the hook / option stubs. Call it from setUp() of tests that use them.
- * フックとオプションのスタブが使う、フックの登録簿と呼び出しの記録を空にする。使うテストの setUp() から呼ぶ。
+ * Clears the hook registry and the call log of the hook / option stubs, and the values that the stubs of
+ * wp_is_random_content_redirect_enabled() and flush_rewrite_rules() return. Call it from setUp() of tests that use them.
+ * フックとオプションのスタブが使う、フックの登録簿と呼び出しの記録を空にし、wp_is_random_content_redirect_enabled()
+ * と flush_rewrite_rules() のスタブが返す値も既定に戻す。使うテストの setUp() から呼ぶ。
  *
  * @return void
  */
@@ -227,6 +229,7 @@ function acgd_test_reset_hooks() {
 	$GLOBALS['acgd_test_filters']     = array();
 	$GLOBALS['acgd_test_calls']       = array();
 	$GLOBALS['acgd_test_did_actions'] = array();
+	unset( $GLOBALS['acgd_test_random_redirect_enabled'], $GLOBALS['acgd_test_rebuilt_rules'] );
 }
 
 if ( ! function_exists( 'did_action' ) ) {
@@ -245,9 +248,10 @@ if ( ! function_exists( 'did_action' ) ) {
 if ( ! function_exists( 'flush_rewrite_rules' ) ) {
 	/**
 	 * Minimal stub of flush_rewrite_rules() that keeps core's postponing: before wp_loaded it only records
-	 * "flush_postponed"; from wp_loaded on it saves the rules (the value "rebuilt") at once.
+	 * "flush_postponed"; from wp_loaded on it saves the rules at once (the value "rebuilt", or
+	 * $GLOBALS['acgd_test_rebuilt_rules'] when set).
 	 * 本体の先送りを再現する flush_rewrite_rules() の最小スタブ。wp_loaded より前は "flush_postponed" を記録する
-	 * だけで、wp_loaded 以降はその場でルール（値 "rebuilt"）を保存する。
+	 * だけで、wp_loaded 以降はその場でルールを保存する（値 "rebuilt"。$GLOBALS['acgd_test_rebuilt_rules'] があればその値）。
 	 *
 	 * @param bool $hard Whether to write .htaccess too. / .htaccess も書くか。
 	 * @return void
@@ -258,7 +262,7 @@ if ( ! function_exists( 'flush_rewrite_rules' ) ) {
 			return;
 		}
 		$GLOBALS['acgd_test_calls'][]                  = array( 'flush_rewrite_rules', $hard );
-		$GLOBALS['acgd_test_options']['rewrite_rules'] = 'rebuilt';
+		$GLOBALS['acgd_test_options']['rewrite_rules'] = isset( $GLOBALS['acgd_test_rebuilt_rules'] ) ? $GLOBALS['acgd_test_rebuilt_rules'] : 'rebuilt';
 	}
 }
 
@@ -411,12 +415,15 @@ if ( ! function_exists( 'delete_option' ) ) {
 if ( ! function_exists( 'wp_is_random_content_redirect_enabled' ) ) {
 	/**
 	 * Stands for WordPress 7.2 or later: ACGD_Hardening::is_random_supported() checks that this function exists.
+	 * Returns $GLOBALS['acgd_test_random_redirect_enabled'] (true when not set), standing for the result after
+	 * all filters.
 	 * WordPress 7.2 以降の代わり。ACGD_Hardening::is_random_supported() はこの関数があるかで判定する。
+	 * すべてのフィルタを通った後の結果の代わりに $GLOBALS['acgd_test_random_redirect_enabled']（未設定なら true）を返す。
 	 *
 	 * @return bool
 	 */
 	function wp_is_random_content_redirect_enabled() {
-		return true;
+		return isset( $GLOBALS['acgd_test_random_redirect_enabled'] ) ? (bool) $GLOBALS['acgd_test_random_redirect_enabled'] : true;
 	}
 }
 

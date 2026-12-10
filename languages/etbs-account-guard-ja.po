@@ -2091,7 +2091,7 @@ msgstr "ほとんどのサイトはこれらのアドレスを使わないため
 #: inc/class-acgd-settings.php
 #, php-format
 msgid "While checked, %1$s shows a \"Page not found\" screen and %2$s shows the home page; while unchecked, visitors who open them are sent to a randomly chosen published post."
-msgstr "チェックを入れている間は、%1$s は「ページが見つかりません」を表示し、%2$s はトップページを表示します。チェックを外すと、開いた訪問者は公開済みの記事からランダムに選ばれた1件へ転送されます。"
+msgstr "チェックを入れている間は、%1$s は「ページが見つかりません」を表示し、%2$s はトップページを表示します。チェックを外すと、これらのアドレスを開いた訪問者は公開済みの記事からランダムに選ばれた1件へ転送されます。"
 
 #: inc/class-acgd-settings.php:1744
 msgid "Uncheck this only if your site links to these addresses."

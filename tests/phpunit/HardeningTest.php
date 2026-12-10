@@ -308,6 +308,207 @@ class HardeningTest extends TestCase {
 	}
 
 	/**
+	 * Tests ACGD_Hardening::maybe_refresh_rewrite_rules() when the version matches but the saved rules have random
+	 * rules: rebuilt only while the redirect is really off, only for rules whose query asks for random content, and
+	 * only once when another plugin keeps adding such rules.
+	 * 版数が一致していても保存済みのルールに random のルールがある場合の maybe_refresh_rewrite_rules() のテスト。
+	 * 転送が実際に無効なときだけ、クエリでランダムな記事を求めるルールのときだけ作り直し、他のプラグインがそのような
+	 * ルールを足し続けるときは1回だけ作り直すこと。
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_rewrite_rules_random_rules_back() {
+		$saved_wp_version      = isset( $GLOBALS['wp_version'] ) ? $GLOBALS['wp_version'] : null;
+		$GLOBALS['wp_version'] = '7.2';
+
+		$header     = get_file_data( ACGD_PLUGIN_FILE, array( 'Version' => 'Version' ) );
+		$version_on = ACGD_Hardening::build_rewrite_version( $header['Version'], '7.2', true );
+
+		// Rules that WordPress 7.2 builds while the redirect is on (copied from a real site).
+		// 転送が有効なときに 7.2 の本体が作るルール（実物のサイトから写した）。
+		$core_random_rules = array(
+			'random/?$'                => 'index.php?random=1',
+			'random/author/([^/]+)/?$' => 'index.php?author_name=$matches[1]&random=1',
+			'(.?.+?)(?:/([0-9]+))?/?$' => 'index.php?pagename=$matches[1]&page=$matches[2]',
+		);
+
+		// Rules that have the word "random" but do not ask for random content.
+		// "random" という語を含むが、ランダムな記事を求めないルール。
+		$unrelated_random_rules = array(
+			'random/?$'                => 'index.php?post_type=demo_item',
+			'random/([^/]+)/embed/?$'  => 'index.php?demo_item=$matches[1]&embed=true',
+			'^random-news/?$'          => 'index.php?pagename=random-news',
+			'^pick/?$'                 => 'index.php?category_name=random',
+			'^find-random/?$'          => 'index.php?s=random=1',
+			'(.?.+?)(?:/([0-9]+))?/?$' => 'index.php?pagename=$matches[1]&page=$matches[2]',
+		);
+
+		$flushed = array( array( 'flush_rewrite_rules', false ), array( 'update_option', 'acgd_hardening_rewrite_version' ) );
+
+		$test_cases = array(
+			array(
+				'test_condition_name' => '版数が一致・ルールに random・転送が無効（フォルダを改名して戻した） => 作り直し、random 抜きの版数を書く',
+				'redirect_enabled'    => false,
+				'rules'               => $core_random_rules,
+				'expected'            => array(
+					'calls'   => $flushed,
+					'version' => $version_on,
+				),
+			),
+			array(
+				'test_condition_name' => '版数が一致・ルールに random・転送が有効（他のプラグインが有効に戻した） => 何もしない',
+				'redirect_enabled'    => true,
+				'rules'               => $core_random_rules,
+				'expected'            => array(
+					'calls'   => array(),
+					'version' => $version_on,
+				),
+			),
+			array(
+				'test_condition_name' => '版数が一致・"random" という語を含む無関係のルールだけ・転送が無効 => 何もしない',
+				'redirect_enabled'    => false,
+				'rules'               => $unrelated_random_rules,
+				'expected'            => array(
+					'calls'   => array(),
+					'version' => $version_on,
+				),
+			),
+			array(
+				'test_condition_name' => '版数が一致・ルールが無い（基本のパーマリンク）・転送が無効 => 何もしない',
+				'redirect_enabled'    => false,
+				'rules'               => '',
+				'expected'            => array(
+					'calls'   => array(),
+					'version' => $version_on,
+				),
+			),
+		);
+
+		foreach ( $test_cases as $case ) {
+			acgd_test_reset_options();
+			acgd_test_reset_hooks();
+			acgd_test_set_option( 'rewrite_rules', $case['rules'] );
+			acgd_test_set_option( ACGD_Hardening::REWRITE_VERSION_OPTION, $version_on );
+			$GLOBALS['acgd_test_did_actions']['wp_loaded'] = 1;
+			$GLOBALS['acgd_test_random_redirect_enabled']  = $case['redirect_enabled'];
+
+			ACGD_Hardening::maybe_refresh_rewrite_rules();
+
+			$this->assertSame( $case['expected']['calls'], $GLOBALS['acgd_test_calls'], $case['test_condition_name'] . '（呼び出し）' );
+			$this->assertSame( $case['expected']['version'], get_option( ACGD_Hardening::REWRITE_VERSION_OPTION ), $case['test_condition_name'] . '（版数）' );
+		}
+
+		// Another plugin keeps adding a random rule: rebuilt once, then the rule is in the version and nothing more.
+		// 他のプラグインが random のルールを足し続ける：1回作り直したら、そのルールは版数に入り、以後は何もしない。
+		$kept_rules = array( '^lucky/?$' => 'index.php?random=1' );
+		acgd_test_reset_options();
+		acgd_test_reset_hooks();
+		acgd_test_set_option( 'rewrite_rules', $kept_rules );
+		acgd_test_set_option( ACGD_Hardening::REWRITE_VERSION_OPTION, $version_on );
+		$GLOBALS['acgd_test_did_actions']['wp_loaded'] = 1;
+		$GLOBALS['acgd_test_random_redirect_enabled']  = false;
+		$GLOBALS['acgd_test_rebuilt_rules']            = $kept_rules;
+
+		ACGD_Hardening::maybe_refresh_rewrite_rules(); // Request 1. / 1回目。
+		$this->assertSame( $flushed, $GLOBALS['acgd_test_calls'], '足し続けるルール：1回目のリクエストで作り直す' );
+		$this->assertSame(
+			ACGD_Hardening::build_rewrite_version( $header['Version'], '7.2', true, ACGD_Hardening::get_random_rules_signature( $kept_rules ) ),
+			get_option( ACGD_Hardening::REWRITE_VERSION_OPTION ),
+			'足し続けるルール：作り直した後のルールの署名を版数に書く'
+		);
+		$GLOBALS['acgd_test_calls'] = array();
+		ACGD_Hardening::maybe_refresh_rewrite_rules(); // Request 2. / 2回目。
+		$this->assertSame( array(), $GLOBALS['acgd_test_calls'], '足し続けるルール：2回目のリクエストでは作り直さない（ループしない）' );
+
+		// Clean up the globals. / グローバルを戻す。
+		acgd_test_reset_hooks();
+		if ( null === $saved_wp_version ) {
+			unset( $GLOBALS['wp_version'] );
+		} else {
+			$GLOBALS['wp_version'] = $saved_wp_version;
+		}
+	}
+
+	/**
+	 * Tests ACGD_Hardening::get_random_rules_signature(): random rules are told by their query, not their regex.
+	 * ACGD_Hardening::get_random_rules_signature() のテスト。random のルールは正規表現でなくクエリで見分けること。
+	 *
+	 * @return void
+	 */
+	public function test_get_random_rules_signature() {
+		$test_cases = array(
+			array(
+				'test_condition_name' => 'ルールが配列でない（基本のパーマリンク・消した直後） => 空',
+				'rules'               => '',
+				'expected_empty'      => true,
+			),
+			array(
+				'test_condition_name' => '空の配列 => 空',
+				'rules'               => array(),
+				'expected_empty'      => true,
+			),
+			array(
+				'test_condition_name' => '本体の /random/ のルール（?random=1） => 署名あり',
+				'rules'               => array( 'random/?$' => 'index.php?random=1' ),
+				'expected_empty'      => false,
+			),
+			array(
+				'test_condition_name' => '本体のアーカイブの random のルール（&random=1） => 署名あり',
+				'rules'               => array( 'random/category/(.+?)/?$' => 'index.php?category_name=$matches[1]&random=1' ),
+				'expected_empty'      => false,
+			),
+			array(
+				'test_condition_name' => 'random のベースを変えたサイト（キーに random が無い） => 署名あり',
+				'rules'               => array( 'surprise/?$' => 'index.php?random=1' ),
+				'expected_empty'      => false,
+			),
+			array(
+				'test_condition_name' => 'スラッグが random の投稿タイプ（キーにだけ random） => 空',
+				'rules'               => array( 'random/([^/]+)(?:/([0-9]+))?/?$' => 'index.php?demo_item=$matches[1]&page=$matches[2]' ),
+				'expected_empty'      => true,
+			),
+			array(
+				'test_condition_name' => 'スラッグが random のカテゴリを指すルール（category_name=random） => 空',
+				'rules'               => array( '^pick/?$' => 'index.php?category_name=random' ),
+				'expected_empty'      => true,
+			),
+			array(
+				'test_condition_name' => '値の中に "random=1" を含む別のクエリ変数（s=random=1） => 空',
+				'rules'               => array( '^find-random/?$' => 'index.php?s=random=1' ),
+				'expected_empty'      => true,
+			),
+			array(
+				'test_condition_name' => 'random を照合結果から取るクエリ変数（random=$matches[1]） => 空',
+				'rules'               => array( '^r/([^/]+)/?$' => 'index.php?random=$matches[1]' ),
+				'expected_empty'      => true,
+			),
+			array(
+				'test_condition_name' => '値が文字列でない（壊れたルール） => 空',
+				'rules'               => array( 'random/?$' => array( 'random=1' ) ),
+				'expected_empty'      => true,
+			),
+		);
+
+		foreach ( $test_cases as $case ) {
+			$this->assertSame( $case['expected_empty'], '' === ACGD_Hardening::get_random_rules_signature( $case['rules'] ), $case['test_condition_name'] );
+		}
+
+		// Different sets of random rules give different signatures; the other rules do not change it.
+		// random のルールの組が違えば署名も違う。ほかのルールは署名を変えない。
+		$one = array( 'random/?$' => 'index.php?random=1' );
+		$two = array(
+			'random/?$'                => 'index.php?random=1',
+			'random/author/([^/]+)/?$' => 'index.php?author_name=$matches[1]&random=1',
+		);
+		$this->assertNotSame( ACGD_Hardening::get_random_rules_signature( $one ), ACGD_Hardening::get_random_rules_signature( $two ), 'random のルールの組が違う => 署名が違う' );
+		$this->assertSame(
+			ACGD_Hardening::get_random_rules_signature( $one ),
+			ACGD_Hardening::get_random_rules_signature( $one + array( '(.?.+?)/?$' => 'index.php?pagename=$matches[1]' ) ),
+			'ほかのルールが増えただけ => 署名は同じ'
+		);
+	}
+
+	/**
 	 * Tests ACGD_Hardening::on_activation(): the rewrite rules version is dropped (so the next wp_loaded rebuilds
 	 * the rules) and nothing else is touched.
 	 * ACGD_Hardening::on_activation() のテスト。書き換えルール用の版数を消し（次の wp_loaded で作り直させる）、
@@ -456,6 +657,8 @@ class HardeningTest extends TestCase {
 		$current = ACGD_Hardening::build_rewrite_version( '1.4.0', '7.2', true );
 		$this->assertSame( '1.4.0|7.2|1', $current, '組み立て：EAG の版数・本体の版数・スイッチの順' );
 		$this->assertSame( '1.4.0|7.2|0', ACGD_Hardening::build_rewrite_version( '1.4.0', '7.2', false ), '組み立て：スイッチ OFF は 0' );
+		$this->assertSame( '1.4.0|7.2|1', ACGD_Hardening::build_rewrite_version( '1.4.0', '7.2', true, '' ), '組み立て：random のルールの署名が空なら足さない' );
+		$this->assertSame( '1.4.0|7.2|1|abc', ACGD_Hardening::build_rewrite_version( '1.4.0', '7.2', true, 'abc' ), '組み立て：random のルールの署名があれば4つ目に足す' );
 
 		$test_cases = array(
 			array(
