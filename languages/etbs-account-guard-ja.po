@@ -2052,8 +2052,8 @@ msgstr "対応は不要です。"
 #. translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: its value, local
 #: inc/class-acgd-settings.php:1667
 #, php-format
-msgid "This site is set as a development environment (%1$s is %2$s), so error messages may be shown to visitors."
-msgstr "このサイトは開発用の環境として設定されている（%1$s が %2$s）ため、訪問者にエラーメッセージが表示されるおそれがあります。"
+msgid "This site is set as a local environment (%1$s is %2$s), so error messages may be shown to visitors."
+msgstr "このサイトはローカル環境（パソコン上で作業するための環境）として設定されている（%1$s が %2$s）ため、訪問者にエラーメッセージが表示されるおそれがあります。"
 
 #. translators: %s: name of the constant, WP_DEBUG
 #: inc/class-acgd-settings.php:1684
@@ -2084,8 +2084,8 @@ msgid "If you do not edit the server files yourself, send this message to whoeve
 msgstr "サーバーのファイルをご自身で編集しない場合は、このメッセージをサイトの保守をしている方に送ってください。"
 
 #: inc/class-acgd-settings.php
-msgid "Most sites do not use these addresses, so this plugin turns them off by default."
-msgstr "ほとんどのサイトはこれらのアドレスを使わないため、このプラグインは既定で止めています。"
+msgid "Most sites do not use the random post addresses, so this plugin turns them off by default."
+msgstr "ほとんどのサイトはランダムな記事のアドレスを使わないため、このプラグインは既定で止めています。"
 
 #. translators: 1: address of the random post, /random/, 2: the same with a query string, /?random=1
 #: inc/class-acgd-settings.php

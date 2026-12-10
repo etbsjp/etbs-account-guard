@@ -1682,7 +1682,7 @@ class ACGD_Settings {
 					echo wp_kses(
 						sprintf(
 							/* translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: its value, local */
-							esc_html__( 'This site is set as a development environment (%1$s is %2$s), so error messages may be shown to visitors.', 'etbs-account-guard' ),
+							esc_html__( 'This site is set as a local environment (%1$s is %2$s), so error messages may be shown to visitors.', 'etbs-account-guard' ),
 							self::code( 'WP_ENVIRONMENT_TYPE' ),
 							self::code( 'local' )
 						),
@@ -1757,7 +1757,7 @@ class ACGD_Settings {
 		// What it is and the default, what happens either way (as measured on WordPress 7.2), and when to uncheck it.
 		// 何か・既定、どちらの状態で何が起きるか（WordPress 7.2 での実測どおり）、いつ外すか、の順。
 		$descriptions = array(
-			esc_html__( 'Most sites do not use these addresses, so this plugin turns them off by default.', 'etbs-account-guard' ),
+			esc_html__( 'Most sites do not use the random post addresses, so this plugin turns them off by default.', 'etbs-account-guard' ),
 			sprintf(
 				/* translators: 1: address of the random post, /random/, 2: the same with a query string, /?random=1 */
 				esc_html__( 'While checked, %1$s shows a "Page not found" screen and %2$s shows the home page; while unchecked, visitors who open them are sent to a randomly chosen published post.', 'etbs-account-guard' ),
