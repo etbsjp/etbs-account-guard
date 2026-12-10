@@ -224,8 +224,78 @@ if ( ! defined( 'ACGD_PLUGIN_FILE' ) ) {
  * @return void
  */
 function acgd_test_reset_hooks() {
-	$GLOBALS['acgd_test_filters'] = array();
-	$GLOBALS['acgd_test_calls']   = array();
+	$GLOBALS['acgd_test_filters']     = array();
+	$GLOBALS['acgd_test_calls']       = array();
+	$GLOBALS['acgd_test_did_actions'] = array();
+}
+
+if ( ! function_exists( 'did_action' ) ) {
+	/**
+	 * Minimal stub of did_action(): returns the count set in $GLOBALS['acgd_test_did_actions'] (0 when not set).
+	 * did_action() の最小スタブ。$GLOBALS['acgd_test_did_actions'] に設定した回数を返す（未設定なら 0）。
+	 *
+	 * @param string $hook_name Action name. / アクション名。
+	 * @return int
+	 */
+	function did_action( $hook_name ) {
+		return isset( $GLOBALS['acgd_test_did_actions'][ $hook_name ] ) ? (int) $GLOBALS['acgd_test_did_actions'][ $hook_name ] : 0;
+	}
+}
+
+if ( ! function_exists( 'flush_rewrite_rules' ) ) {
+	/**
+	 * Minimal stub of flush_rewrite_rules() that keeps core's postponing: before wp_loaded it only records
+	 * "flush_postponed"; from wp_loaded on it saves the rules (the value "rebuilt") at once.
+	 * 本体の先送りを再現する flush_rewrite_rules() の最小スタブ。wp_loaded より前は "flush_postponed" を記録する
+	 * だけで、wp_loaded 以降はその場でルール（値 "rebuilt"）を保存する。
+	 *
+	 * @param bool $hard Whether to write .htaccess too. / .htaccess も書くか。
+	 * @return void
+	 */
+	function flush_rewrite_rules( $hard = true ) {
+		if ( ! did_action( 'wp_loaded' ) ) {
+			$GLOBALS['acgd_test_calls'][] = array( 'flush_postponed', $hard );
+			return;
+		}
+		$GLOBALS['acgd_test_calls'][]                  = array( 'flush_rewrite_rules', $hard );
+		$GLOBALS['acgd_test_options']['rewrite_rules'] = 'rebuilt';
+	}
+}
+
+if ( ! function_exists( 'update_option' ) ) {
+	/**
+	 * Minimal stub of update_option(), backed by $GLOBALS['acgd_test_options'].
+	 * $GLOBALS['acgd_test_options'] を使う update_option() の最小スタブ。
+	 *
+	 * @param string    $name     Option name. / オプション名。
+	 * @param mixed     $value    Value. / 値。
+	 * @param bool|null $autoload Autoload (ignored). / autoload（使わない）。
+	 * @return true
+	 */
+	function update_option( $name, $value, $autoload = null ) {
+		$GLOBALS['acgd_test_calls'][]            = array( 'update_option', $name );
+		$GLOBALS['acgd_test_options'][ $name ] = $value;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'get_file_data' ) ) {
+	/**
+	 * Minimal stub of get_file_data(): reads "Name: value" header lines from the file, like core.
+	 * get_file_data() の最小スタブ。本体と同じく、ファイルから「名前: 値」のヘッダ行を読む。
+	 *
+	 * @param string   $file            File path. / ファイルのパス。
+	 * @param string[] $default_headers Key => header name. / キー => ヘッダ名。
+	 * @return string[] Key => value ('' when missing). / キー => 値（無ければ ''）。
+	 */
+	function get_file_data( $file, $default_headers ) {
+		$contents = (string) file_get_contents( $file, false, null, 0, 8192 );
+		$result   = array();
+		foreach ( $default_headers as $key => $header ) {
+			$result[ $key ] = preg_match( '/^[ \t\/*#@]*' . preg_quote( $header, '/' ) . ':(.*)$/mi', $contents, $match ) ? trim( $match[1] ) : '';
+		}
+		return $result;
+	}
 }
 
 if ( ! function_exists( 'add_filter' ) ) {

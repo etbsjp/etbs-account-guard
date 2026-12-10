@@ -136,9 +136,14 @@ class HardeningTest extends TestCase {
 				'expected'            => 10,
 			),
 			array(
-				'test_condition_name' => 'init での作り直し => 優先度 PHP_INT_MAX（投稿タイプ・タクソノミーの後）',
-				'hook'                => 'init',
+				'test_condition_name' => 'wp_loaded での作り直し => 優先度 PHP_INT_MAX（他のプラグインがルールを足し終えた後）',
+				'hook'                => 'wp_loaded',
 				'expected'            => PHP_INT_MAX,
+			),
+			array(
+				'test_condition_name' => 'init => 登録しない（本体が作り直しを wp_loaded へ先送りするだけのため）',
+				'hook'                => 'init',
+				'expected'            => null,
 			),
 			array(
 				'test_condition_name' => 'タブの初回の保存 => 優先度 10',
@@ -162,6 +167,139 @@ class HardeningTest extends TestCase {
 			$this->assertSame( $case['expected'], $actual, $case['test_condition_name'] );
 		}
 		$this->assertCount( 4, $hooks, 'フックは4つ（一覧に無いフックが増えていない）' );
+	}
+
+	/**
+	 * Tests ACGD_Hardening::maybe_refresh_rewrite_rules(): the rewrite rules version is written only when the
+	 * rules were really rebuilt, never before wp_loaded (where core only postpones the rebuild).
+	 * ACGD_Hardening::maybe_refresh_rewrite_rules() のテスト。書き換えルール用の版数は、ルールを実際に作り直した
+	 * ときにだけ書き、wp_loaded より前（本体が作り直しを先送りするだけの段階）では書かないこと。
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_rewrite_rules() {
+		$saved_wp_version      = isset( $GLOBALS['wp_version'] ) ? $GLOBALS['wp_version'] : null;
+		$GLOBALS['wp_version'] = '7.2';
+
+		// Current versions with the switch on and off. / スイッチ ON・OFF のときの今の版数。
+		$header = get_file_data( ACGD_PLUGIN_FILE, array( 'Version' => 'Version' ) );
+		$this->assertNotSame( '', $header['Version'], '本体ファイルのヘッダから版数が読める（陽性対照）' );
+		$version_on  = ACGD_Hardening::build_rewrite_version( $header['Version'], '7.2', true );
+		$version_off = ACGD_Hardening::build_rewrite_version( $header['Version'], '7.2', false );
+
+		$test_cases = array(
+			array(
+				'test_condition_name' => 'wp_loaded より前・版数なし（有効化・更新の直後） => 作り直しを頼まず、版数も書かない',
+				'wp_loaded'           => false,
+				'options'             => array( 'rewrite_rules' => 'old' ),
+				'expected'            => array(
+					'calls'         => array(),
+					'version'       => null,
+					'rewrite_rules' => 'old',
+				),
+			),
+			array(
+				'test_condition_name' => 'wp_loaded より前・スイッチを変えて保存（add_option_* / update_option_*） => 作り直しを頼まず、古い版数のまま',
+				'wp_loaded'           => false,
+				'options'             => array(
+					'rewrite_rules'                  => 'old',
+					'acgd_hardening'                 => array( 'block_random' => false ),
+					'acgd_hardening_rewrite_version' => $version_on,
+				),
+				'expected'            => array(
+					'calls'         => array(),
+					'version'       => $version_on,
+					'rewrite_rules' => 'old',
+				),
+			),
+			array(
+				'test_condition_name' => 'wp_loaded 以降・版数なし => その場で作り直し（.htaccess は書かない）、版数を書く',
+				'wp_loaded'           => true,
+				'options'             => array( 'rewrite_rules' => 'old' ),
+				'expected'            => array(
+					'calls'         => array( array( 'flush_rewrite_rules', false ), array( 'update_option', 'acgd_hardening_rewrite_version' ) ),
+					'version'       => $version_on,
+					'rewrite_rules' => 'rebuilt',
+				),
+			),
+			array(
+				'test_condition_name' => 'wp_loaded 以降・スイッチを OFF に変えた => 作り直し、OFF の版数を書く',
+				'wp_loaded'           => true,
+				'options'             => array(
+					'rewrite_rules'                  => 'old',
+					'acgd_hardening'                 => array( 'block_random' => false ),
+					'acgd_hardening_rewrite_version' => $version_on,
+				),
+				'expected'            => array(
+					'calls'         => array( array( 'flush_rewrite_rules', false ), array( 'update_option', 'acgd_hardening_rewrite_version' ) ),
+					'version'       => $version_off,
+					'rewrite_rules' => 'rebuilt',
+				),
+			),
+			array(
+				'test_condition_name' => 'wp_loaded 以降・版数が一致 => 何もしない',
+				'wp_loaded'           => true,
+				'options'             => array(
+					'rewrite_rules'                  => 'old',
+					'acgd_hardening_rewrite_version' => $version_on,
+				),
+				'expected'            => array(
+					'calls'         => array(),
+					'version'       => $version_on,
+					'rewrite_rules' => 'old',
+				),
+			),
+			array(
+				'test_condition_name' => 'wp_loaded 以降・前の版のプラグインで作った版数 => 作り直し、今の版数を書く',
+				'wp_loaded'           => true,
+				'options'             => array(
+					'rewrite_rules'                  => 'old',
+					'acgd_hardening_rewrite_version' => '0.0.1|7.2|1',
+				),
+				'expected'            => array(
+					'calls'         => array( array( 'flush_rewrite_rules', false ), array( 'update_option', 'acgd_hardening_rewrite_version' ) ),
+					'version'       => $version_on,
+					'rewrite_rules' => 'rebuilt',
+				),
+			),
+		);
+
+		foreach ( $test_cases as $case ) {
+			acgd_test_reset_options();
+			acgd_test_reset_hooks();
+			foreach ( $case['options'] as $name => $value ) {
+				acgd_test_set_option( $name, $value );
+			}
+			if ( $case['wp_loaded'] ) {
+				$GLOBALS['acgd_test_did_actions']['wp_loaded'] = 1;
+			}
+
+			ACGD_Hardening::maybe_refresh_rewrite_rules();
+
+			$this->assertSame( $case['expected']['calls'], $GLOBALS['acgd_test_calls'], $case['test_condition_name'] . '（呼び出し）' );
+			$this->assertSame( $case['expected']['version'], get_option( ACGD_Hardening::REWRITE_VERSION_OPTION, null ), $case['test_condition_name'] . '（版数）' );
+			$this->assertSame( $case['expected']['rewrite_rules'], get_option( 'rewrite_rules' ), $case['test_condition_name'] . '（書き換えルール）' );
+		}
+
+		// A request that ends before wp_loaded leaves the version stale, so the next request rebuilds the rules.
+		// wp_loaded より前に終わったリクエストは版数を古いまま残すので、次のリクエストで作り直される。
+		acgd_test_reset_options();
+		acgd_test_reset_hooks();
+		acgd_test_set_option( 'rewrite_rules', 'old' );
+		ACGD_Hardening::maybe_refresh_rewrite_rules(); // Request 1: before wp_loaded, then it ends. / 1回目：wp_loaded より前、そこで終わる。
+		$this->assertSame( array(), $GLOBALS['acgd_test_calls'], '1回目のリクエスト（wp_loaded より前）では何もしない' );
+		$GLOBALS['acgd_test_did_actions']['wp_loaded'] = 1;
+		ACGD_Hardening::maybe_refresh_rewrite_rules(); // Request 2: wp_loaded. / 2回目：wp_loaded。
+		$this->assertSame( 'rebuilt', get_option( 'rewrite_rules' ), '2回目のリクエストの wp_loaded で作り直される' );
+		$this->assertSame( $version_on, get_option( ACGD_Hardening::REWRITE_VERSION_OPTION ), '2回目のリクエストで版数が書かれる' );
+
+		// Clean up the globals. / グローバルを戻す。
+		acgd_test_reset_hooks();
+		if ( null === $saved_wp_version ) {
+			unset( $GLOBALS['wp_version'] );
+		} else {
+			$GLOBALS['wp_version'] = $saved_wp_version;
+		}
 	}
 
 	/**

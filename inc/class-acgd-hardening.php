@@ -78,14 +78,16 @@ class ACGD_Hardening {
 			// /random/ を止める（filter_enable_random_content_redirect() を参照）。
 			array( 'wp_enable_random_content_redirect', array( __CLASS__, 'filter_enable_random_content_redirect' ), 10 ),
 
-			// Rebuild the rewrite rules when the plugin, WordPress or the switch has changed. Late in init, after
-			// post types and taxonomies have added their rules.
-			// プラグイン・本体・スイッチのどれかが変わったら書き換えルールを作り直す。投稿タイプ・タクソノミーが
-			// ルールを足した後の、init の遅い段階で行う。
-			array( 'init', array( __CLASS__, 'maybe_refresh_rewrite_rules' ), PHP_INT_MAX ),
+			// Rebuild the rewrite rules when the plugin, WordPress or the switch has changed. At the end of
+			// wp_loaded, after other plugins have added their rules (see maybe_refresh_rewrite_rules()).
+			// プラグイン・本体・スイッチのどれかが変わったら書き換えルールを作り直す。他のプラグインがルールを
+			// 足し終えた、wp_loaded の最後で行う（maybe_refresh_rewrite_rules() を参照）。
+			array( 'wp_loaded', array( __CLASS__, 'maybe_refresh_rewrite_rules' ), PHP_INT_MAX ),
 
-			// Saving the tab with a changed value rebuilds them at once. add_option_* covers the first save.
-			// タブの保存で値が変わったら、すぐに作り直す。初回の保存は add_option_* で拾う。
+			// Saving the tab with a changed value rebuilds them at once (from wp_loaded on; a save before it is
+			// left to the hook above). add_option_* covers the first save.
+			// タブの保存で値が変わったら、すぐに作り直す（wp_loaded 以降。それより前の保存は上のフックに任せる）。
+			// 初回の保存は add_option_* で拾う。
 			array( 'add_option_' . self::OPTION, array( __CLASS__, 'maybe_refresh_rewrite_rules' ), 10 ),
 			array( 'update_option_' . self::OPTION, array( __CLASS__, 'maybe_refresh_rewrite_rules' ), 10 ),
 		);
@@ -233,15 +235,29 @@ class ACGD_Hardening {
 	}
 
 	/**
-	 * Rebuilds the rewrite rules once when the rewrite rules version has changed (init, and saving the tab).
-	 * 書き換えルール用の版数が変わっていたら、書き換えルールを1回だけ作り直す（init と、タブの保存）。
+	 * Rebuilds the rewrite rules once when the rewrite rules version has changed (wp_loaded, and saving the tab).
+	 * 書き換えルール用の版数が変わっていたら、書き換えルールを1回だけ作り直す（wp_loaded と、タブの保存）。
 	 *
+	 * Does nothing before wp_loaded. There, flush_rewrite_rules() only postpones the rebuild to wp_loaded, so
+	 * writing the version at once would record a rebuild that has not happened: if the request then ends during
+	 * wp_loaded, the old rules (with /random/) stay and are never rebuilt. The version stays stale instead, and
+	 * this plugin's wp_loaded hook rebuilds them in this request or a later one.
 	 * flush_rewrite_rules( false ) leaves .htaccess alone (CLAUDE.md: never rewrite .htaccess).
+	 * wp_loaded より前は何もしない。そこでは flush_rewrite_rules() は作り直しを wp_loaded へ先送りするだけなので、
+	 * 版数をすぐに書くと、まだ行っていない作り直しを済んだと記録してしまう。そのままリクエストが wp_loaded の途中で
+	 * 終わると、/random/ 入りの古いルールが残り、以後作り直されない。版数を古いままにしておけば、このプラグインの
+	 * wp_loaded のフックが、このリクエストか後のリクエストで作り直す。
 	 * flush_rewrite_rules( false ) は .htaccess を書かない（CLAUDE.md：.htaccess を自動で書き換えない）。
 	 *
 	 * @return void
 	 */
 	public static function maybe_refresh_rewrite_rules() {
+		// The version must be written only after a rebuild that really ran (see above).
+		// 版数は、実際に作り直したときにだけ書く（上記を参照）。
+		if ( ! did_action( 'wp_loaded' ) ) {
+			return;
+		}
+
 		$current = self::get_rewrite_version();
 		if ( ! self::is_rewrite_version_stale( get_option( self::REWRITE_VERSION_OPTION ), $current ) ) {
 			return;
