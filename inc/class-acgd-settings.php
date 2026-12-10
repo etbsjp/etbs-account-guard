@@ -1685,11 +1685,36 @@ class ACGD_Settings {
 								self::code( 'WP_DEBUG' )
 							),
 							sprintf(
-								/* translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: the value to set, production, 3: line to add to wp-config.php */
-								esc_html__( 'In wp-config.php, set %1$s to %2$s, or add %3$s.', 'etbs-account-guard' ),
+								/* translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: the value to set, production */
+								esc_html__( 'In wp-config.php, set %1$s to %2$s.', 'etbs-account-guard' ),
 								self::code( 'WP_ENVIRONMENT_TYPE' ),
-								self::code( 'production' ),
+								self::code( 'production' )
+							),
+						)
+					),
+					acgd_allowed_sentence_html()
+				);
+				?>
+			</p>
+			<p>
+				<?php
+				// The stopgap only hides errors; the warning looks at WP_ENVIRONMENT_TYPE alone, so say that it stays
+				// (otherwise an admin who took this route cannot tell whether it worked).
+				// 応急処置はエラーの表示を止めるだけ。警告は WP_ENVIRONMENT_TYPE だけを見るので、警告が残ることを書く
+				// （書かないと、この方法を選んだ管理者は効いたのかを判断できない）。
+				echo wp_kses(
+					acgd_join_sentences(
+						array(
+							sprintf(
+								/* translators: %s: line to add to wp-config.php, define( 'WP_DEBUG', false ); */
+								esc_html__( 'If you cannot change it right away, add %s to stop showing errors.', 'etbs-account-guard' ),
 								self::code( "define( 'WP_DEBUG', false );" )
+							),
+							sprintf(
+								/* translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: the value to set, production */
+								esc_html__( 'This warning stays until %1$s is set to %2$s.', 'etbs-account-guard' ),
+								self::code( 'WP_ENVIRONMENT_TYPE' ),
+								self::code( 'production' )
 							),
 						)
 					),
@@ -1712,7 +1737,7 @@ class ACGD_Settings {
 		$descriptions = array(
 			sprintf(
 				/* translators: 1: address of the random post, /random/, 2: the same with a query string, /?random=1 */
-				esc_html__( 'While this is off, %1$s and %2$s send visitors to a randomly chosen published post.', 'etbs-account-guard' ),
+				esc_html__( 'When unchecked, %1$s and %2$s send visitors to a randomly chosen published post.', 'etbs-account-guard' ),
 				self::code( '/random/' ),
 				self::code( '/?random=1' )
 			),

@@ -147,7 +147,7 @@ A session of a user who needs a code is kept only if it went through the code (o
 
 **Random post address** – WordPress 7.2 added `/random/` and `/?random=1`, which send visitors to a randomly chosen published post. This plugin turns them off by default, also on sites that only updated the plugin. To use them, uncheck "Random post address" on the Hardening tab and save. The rewrite rules are rebuilt without editing `.htaccess`, and deactivating the plugin brings the addresses back. Before WordPress 7.2, the switch is not shown.
 
-**Environment type** – From WordPress 7.2, when `WP_ENVIRONMENT_TYPE` is `local` and `WP_DEBUG` is not defined, debug mode is turned on, so error messages and file paths of the server are shown to visitors. The tab warns when `WP_ENVIRONMENT_TYPE` is `local` on a site whose address is not a local one (`localhost`, `127.0.0.1`, `::1`, `*.local` or `*.test`). It only shows the warning: set `WP_ENVIRONMENT_TYPE` to `production` in `wp-config.php`, or add `define( 'WP_DEBUG', false );`.
+**Environment type** – From WordPress 7.2, when `WP_ENVIRONMENT_TYPE` is `local` and `WP_DEBUG` is not defined, debug mode is turned on, so error messages and file paths of the server are shown to visitors. The tab warns when `WP_ENVIRONMENT_TYPE` is `local` on a site whose address is not a local one (`localhost`, `127.0.0.1`, `::1`, `*.local` or `*.test`). It only shows the warning. Set `WP_ENVIRONMENT_TYPE` to `production` in `wp-config.php`. If you cannot change it right away, adding `define( 'WP_DEBUG', false );` stops showing errors, but the warning stays until `WP_ENVIRONMENT_TYPE` is set to `production`.
 
 = Do application passwords go through Two-Step Verification? =
 
