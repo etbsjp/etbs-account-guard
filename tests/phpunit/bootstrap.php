@@ -212,6 +212,130 @@ if ( ! function_exists( 'wp_strip_all_tags' ) ) {
 	}
 }
 
+// Same as the main plugin file. / 本体ファイルと同じ。
+if ( ! defined( 'ACGD_PLUGIN_FILE' ) ) {
+	define( 'ACGD_PLUGIN_FILE', dirname( __DIR__, 2 ) . '/etbs-account-guard.php' );
+}
+
+/**
+ * Clears the hook registry and the call log of the hook / option stubs. Call it from setUp() of tests that use them.
+ * フックとオプションのスタブが使う、フックの登録簿と呼び出しの記録を空にする。使うテストの setUp() から呼ぶ。
+ *
+ * @return void
+ */
+function acgd_test_reset_hooks() {
+	$GLOBALS['acgd_test_filters'] = array();
+	$GLOBALS['acgd_test_calls']   = array();
+}
+
+if ( ! function_exists( 'add_filter' ) ) {
+	/**
+	 * Minimal stub of add_filter(): records the callback under the hook name and the priority.
+	 * add_filter() の最小スタブ。コールバックをフック名と優先度の下に記録する。
+	 *
+	 * @param string   $hook_name     Hook name. / フック名。
+	 * @param callable $callback      Callback. / コールバック。
+	 * @param int      $priority      Priority. / 優先度。
+	 * @param int      $accepted_args Accepted arguments (ignored). / 受け取る引数の数（使わない）。
+	 * @return true
+	 */
+	function add_filter( $hook_name, $callback, $priority = 10, $accepted_args = 1 ) {
+		$GLOBALS['acgd_test_filters'][ $hook_name ][ $priority ][] = $callback;
+		$GLOBALS['acgd_test_calls'][]                               = array( 'add_filter', $hook_name );
+		return true;
+	}
+}
+
+if ( ! function_exists( 'remove_filter' ) ) {
+	/**
+	 * Minimal stub of remove_filter(). Like core, it removes the callback only when the priority matches too.
+	 * remove_filter() の最小スタブ。本体と同じく、優先度も一致したときだけコールバックを外す。
+	 *
+	 * @param string   $hook_name Hook name. / フック名。
+	 * @param callable $callback  Callback. / コールバック。
+	 * @param int      $priority  Priority. / 優先度。
+	 * @return bool Whether it was removed. / 外したかどうか。
+	 */
+	function remove_filter( $hook_name, $callback, $priority = 10 ) {
+		$GLOBALS['acgd_test_calls'][] = array( 'remove_filter', $hook_name );
+		if ( empty( $GLOBALS['acgd_test_filters'][ $hook_name ][ $priority ] ) ) {
+			return false;
+		}
+		$index = array_search( $callback, $GLOBALS['acgd_test_filters'][ $hook_name ][ $priority ], true );
+		if ( false === $index ) {
+			return false;
+		}
+		unset( $GLOBALS['acgd_test_filters'][ $hook_name ][ $priority ][ $index ] );
+		return true;
+	}
+}
+
+if ( ! function_exists( 'has_filter' ) ) {
+	/**
+	 * Minimal stub of has_filter() with a callback: returns its priority, or false when it is not registered.
+	 * コールバックを渡したときの has_filter() の最小スタブ。登録されていれば優先度、無ければ false を返す。
+	 *
+	 * @param string   $hook_name Hook name. / フック名。
+	 * @param callable $callback  Callback. / コールバック。
+	 * @return int|false
+	 */
+	function has_filter( $hook_name, $callback ) {
+		if ( empty( $GLOBALS['acgd_test_filters'][ $hook_name ] ) ) {
+			return false;
+		}
+		foreach ( $GLOBALS['acgd_test_filters'][ $hook_name ] as $priority => $callbacks ) {
+			if ( in_array( $callback, $callbacks, true ) ) {
+				return $priority;
+			}
+		}
+		return false;
+	}
+}
+
+if ( ! function_exists( 'register_deactivation_hook' ) ) {
+	/**
+	 * Minimal stub of register_deactivation_hook(): adds the callback to "deactivate_<file name>" like core.
+	 * register_deactivation_hook() の最小スタブ。本体と同じく "deactivate_<ファイル名>" にコールバックを登録する。
+	 *
+	 * @param string   $file     Plugin file. / プラグインのファイル。
+	 * @param callable $callback Callback. / コールバック。
+	 * @return void
+	 */
+	function register_deactivation_hook( $file, $callback ) {
+		add_filter( 'deactivate_' . basename( $file ), $callback );
+	}
+}
+
+if ( ! function_exists( 'delete_option' ) ) {
+	/**
+	 * Minimal stub of delete_option(), backed by $GLOBALS['acgd_test_options'].
+	 * $GLOBALS['acgd_test_options'] を使う delete_option() の最小スタブ。
+	 *
+	 * @param string $name Option name. / オプション名。
+	 * @return bool Whether it existed. / あったかどうか。
+	 */
+	function delete_option( $name ) {
+		$GLOBALS['acgd_test_calls'][] = array( 'delete_option', $name );
+		if ( ! isset( $GLOBALS['acgd_test_options'] ) || ! array_key_exists( $name, $GLOBALS['acgd_test_options'] ) ) {
+			return false;
+		}
+		unset( $GLOBALS['acgd_test_options'][ $name ] );
+		return true;
+	}
+}
+
+if ( ! function_exists( 'wp_is_random_content_redirect_enabled' ) ) {
+	/**
+	 * Stands for WordPress 7.2 or later: ACGD_Hardening::is_random_supported() checks that this function exists.
+	 * WordPress 7.2 以降の代わり。ACGD_Hardening::is_random_supported() はこの関数があるかで判定する。
+	 *
+	 * @return bool
+	 */
+	function wp_is_random_content_redirect_enabled() {
+		return true;
+	}
+}
+
 require_once dirname( __DIR__, 2 ) . '/inc/class-acgd-time.php';
 require_once dirname( __DIR__, 2 ) . '/inc/class-acgd-two-step.php';
 require_once dirname( __DIR__, 2 ) . '/inc/class-acgd-hardening.php';

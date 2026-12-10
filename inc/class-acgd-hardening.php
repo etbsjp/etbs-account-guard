@@ -54,20 +54,52 @@ class ACGD_Hardening {
 			return;
 		}
 
-		add_filter( 'wp_enable_random_content_redirect', array( __CLASS__, 'filter_enable_random_content_redirect' ) );
-
-		// Rebuild the rewrite rules when the plugin, WordPress or the switch has changed. Late in init, after
-		// post types and taxonomies have added their rules.
-		// プラグイン・本体・スイッチのどれかが変わったら書き換えルールを作り直す。投稿タイプ・タクソノミーが
-		// ルールを足した後の、init の遅い段階で行う。
-		add_action( 'init', array( __CLASS__, 'maybe_refresh_rewrite_rules' ), PHP_INT_MAX );
-
-		// Saving the tab with a changed value rebuilds them at once. add_option_* covers the first save.
-		// タブの保存で値が変わったら、すぐに作り直す。初回の保存は add_option_* で拾う。
-		add_action( 'add_option_' . self::OPTION, array( __CLASS__, 'maybe_refresh_rewrite_rules' ) );
-		add_action( 'update_option_' . self::OPTION, array( __CLASS__, 'maybe_refresh_rewrite_rules' ) );
+		foreach ( self::get_hooks() as $hook ) {
+			add_filter( $hook[0], $hook[1], $hook[2] );
+		}
 
 		register_deactivation_hook( ACGD_PLUGIN_FILE, array( __CLASS__, 'on_deactivation' ) );
+	}
+
+	/**
+	 * Returns the hooks that init() adds on WordPress 7.2 or later (the deactivation hook is not included).
+	 * 7.2 以降で init() が登録するフックを返す（停止フックは含まない）。
+	 *
+	 * init() adds them and remove_hooks() takes them off from this same list: remove_filter() does nothing
+	 * unless the callback and the priority both match the ones used to add it.
+	 * init() はこの一覧で登録し、remove_hooks() も同じ一覧で外す。remove_filter() はコールバックと優先度の
+	 * 両方が登録時と一致しないと何もしないため。
+	 *
+	 * @return array[] Each item: array( hook name, callback, priority ). / 各要素は array( フック名, コールバック, 優先度 )。
+	 */
+	public static function get_hooks() {
+		return array(
+			// Stops /random/ (see filter_enable_random_content_redirect()).
+			// /random/ を止める（filter_enable_random_content_redirect() を参照）。
+			array( 'wp_enable_random_content_redirect', array( __CLASS__, 'filter_enable_random_content_redirect' ), 10 ),
+
+			// Rebuild the rewrite rules when the plugin, WordPress or the switch has changed. Late in init, after
+			// post types and taxonomies have added their rules.
+			// プラグイン・本体・スイッチのどれかが変わったら書き換えルールを作り直す。投稿タイプ・タクソノミーが
+			// ルールを足した後の、init の遅い段階で行う。
+			array( 'init', array( __CLASS__, 'maybe_refresh_rewrite_rules' ), PHP_INT_MAX ),
+
+			// Saving the tab with a changed value rebuilds them at once. add_option_* covers the first save.
+			// タブの保存で値が変わったら、すぐに作り直す。初回の保存は add_option_* で拾う。
+			array( 'add_option_' . self::OPTION, array( __CLASS__, 'maybe_refresh_rewrite_rules' ), 10 ),
+			array( 'update_option_' . self::OPTION, array( __CLASS__, 'maybe_refresh_rewrite_rules' ), 10 ),
+		);
+	}
+
+	/**
+	 * Takes off the hooks that init() added (see get_hooks()). / init() が登録したフックを外す（get_hooks() を参照）。
+	 *
+	 * @return void
+	 */
+	public static function remove_hooks() {
+		foreach ( self::get_hooks() as $hook ) {
+			remove_filter( $hook[0], $hook[1], $hook[2] );
+		}
 	}
 
 	/*-------------------------------------------*/
@@ -220,20 +252,32 @@ class ACGD_Hardening {
 	}
 
 	/**
-	 * On deactivation, drops the saved rewrite rules and the rewrite rules version.
-	 * 停止時に、保存済みの書き換えルールと書き換えルール用の版数を消す。
+	 * On deactivation, takes off this plugin's hooks, then drops the saved rewrite rules and the rewrite
+	 * rules version.
+	 * 停止時に、このプラグインのフックを外してから、保存済みの書き換えルールと書き換えルール用の版数を消す。
 	 *
-	 * The rules are not rebuilt here: this plugin's filter still runs during deactivation, so they would be
-	 * built without /random/ again. Deleting them lets the next request build them without this plugin.
+	 * The hooks are taken off first. In a bulk deactivation, a plugin deactivated later in the same request may
+	 * call flush_rewrite_rules() from its own deactivation hook; with this plugin's filter still on, the rules
+	 * would be saved again without /random/ and stay so after this plugin is off. The other hooks are taken off
+	 * so that nothing in the rest of the request rebuilds the rules and writes the version back.
+	 * The rules are not rebuilt here: plugins deactivated in the same request still have their rules
+	 * registered. Deleting them lets the next request build them from the plugins that are really active.
 	 * The version is deleted too; otherwise, after activating the plugin again, the saved version would still
 	 * match and the rules built while the plugin was off (with /random/) would be kept.
-	 * ここでは作り直さない。停止の処理中はまだこのプラグインのフィルタが効くので、/random/ 抜きで作られてしまう。
-	 * 消しておけば、次のリクエストでこのプラグイン抜きのルールが作られる。
+	 * フックは最初に外す。一括停止では、同じリクエストで後から停止される別のプラグインが自分の停止フックで
+	 * flush_rewrite_rules() を呼ぶことがある。このプラグインのフィルタが効いたままだと /random/ 抜きのルールが
+	 * 保存し直され、このプラグインを止めた後も /random/ が戻らない。ほかのフックも外し、リクエストの残りで
+	 * ルールが作り直されて版数が書き戻されないようにする。
+	 * ここでは作り直さない。同じリクエストで停止されるプラグインのルールがまだ登録されているため。
+	 * 消しておけば、次のリクエストで実際に有効なプラグインだけからルールが作られる。
 	 * 版数も消す。残すと再び有効にしたときに保存済みの版数が一致し、停止中に作られた（/random/ 入りの）ルールが残る。
 	 *
 	 * @return void
 	 */
 	public static function on_deactivation() {
+		// Must run before the options are deleted (see above). / オプションを消す前に行う（上記を参照）。
+		self::remove_hooks();
+
 		delete_option( self::REWRITE_VERSION_OPTION );
 		if ( self::is_random_supported() ) {
 			delete_option( 'rewrite_rules' );
