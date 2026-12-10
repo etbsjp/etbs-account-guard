@@ -1602,12 +1602,18 @@ class ACGD_Settings {
 	 * @return void
 	 */
 	private static function render_hardening_tab() {
+		// line-break: strict keeps small kana such as "ッ" from starting a line in Japanese (it broke "チェ／ック" and
+		// "メ／ッセージ" in this tab). Only this tab, so the other tabs look as before.
+		// line-break: strict で、日本語の小書きの仮名（「ッ」など）が行頭に来ないようにする（このタブで「チェ／ック」
+		// 「メ／ッセージ」と改行されていた）。このタブだけに当て、他のタブの見た目は変えない。
 		?>
+		<div style="line-break:strict;">
 		<p><?php esc_html_e( 'Other measures that protect a live site.', 'etbs-account-guard' ); ?></p>
 		<?php
 		self::render_environment_section();
 
 		if ( ! ACGD_Hardening::is_random_supported() ) {
+			echo '</div>';
 			return;
 		}
 		// Keeps the gap between the two groups wider than the gaps inside them; without it the heading of the form
@@ -1625,6 +1631,7 @@ class ACGD_Settings {
 			submit_button();
 			?>
 		</form>
+		</div>
 		<?php
 	}
 
@@ -1663,8 +1670,12 @@ class ACGD_Settings {
 			<?php
 			return;
 		}
+		// The side padding is kept wider than the gap between the paragraphs inside (design-rules: the inner padding of a
+		// box is a gap outside the group). With core's 12px, only about 10px was left on the right at 390px.
+		// 左右の内側の余白を、箱の中の段落の間隔より広く保つ（design-rules：箱の内側の余白はグループ外の余白）。
+		// 本体の 12px のままだと、390px で右に 10px ほどしか残らなかった。
 		?>
-		<div class="notice notice-warning inline">
+		<div class="notice notice-warning inline" style="padding-left:16px;padding-right:16px;">
 			<p>
 				<strong>
 					<?php
