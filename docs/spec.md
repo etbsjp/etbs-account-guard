@@ -15,6 +15,7 @@ etbs のプラグイン共通ルールと既知の罠は `~/.claude/etbs-plugin-
 | **ログイン名の保護** | 1.0.0 | ログインしていない人に、ログイン名（とログイン名から作られる URL 用の名前 `user_nicename`）を渡さない |
 | **アクセス制限** | 1.1.0 | 権限（ロール）ごと・ユーザーごとに、「制限なし／IP 制限／BASIC 認証」を選んで、アカウントを使える条件を絞る |
 | **2段階認証** | 1.3.0 | パスワードが合った後に、登録メールアドレスに届く確認コードの入力を求める（既定オフ。7 章） |
+| **その他の強化** | 1.4.0 | WordPress 7.2 の `/random/` を止める（既定 ON）・`WP_ENVIRONMENT_TYPE` が local の本番へ警告する（8 章） |
 
 - 機能は**名前で呼ぶ**（番号で呼ばない）。
 - **やらないこと（現時点）**：ログイン試行の回数制限、画像認証、WAF。これらは SiteGuard WP Plugin などが担う。
@@ -113,6 +114,9 @@ wordpress.org へ提出できる形にする過程（issue #13）でダッシュ
   ★★★ この cron の掃除は経路が2つある。**本来の経路**は `acgd_clear_legacy_puc_cron()`（`inc/func.php`・`admin_init`）で、この版を使い続けるサイトの管理者が wp-admin を開くたびに `wp_next_scheduled()` で予定の有無を確かめ、予定があるときだけ `wp_clear_scheduled_hook()` を呼ぶ一度きりの掃除（予定が無ければ何もせず、追加のクエリも発生しない。呼ぶたびに冪等）。`uninstall.php` 側の同じ呼び出しは**保険**として残す（削除しない）。移行後に管理画面を一度も開かずアンインストールされたサイトのため。
 - 1.1.0：**残す**＝アクセス制限の設定、ユーザーメタ（モード・追加の IP・BASIC 認証の資格情報のハッシュ）。**消す**＝拒否の記録、受信診断の結果。
 - 1.3.0：7.14 を参照（2段階認証の方式は残す。試行・送信の記録・受信確認の印・信頼した端末は消す）。
+- 1.4.0：**消す**＝「その他の強化」の設定 `acgd_hardening` と、書き換えルール用の版数 `acgd_hardening_rewrite_version`。
+  ★ `acgd_hardening` は利用者が設定した値なので、**案Aの例外**（issue #41 の決定）。入れ直すと既定（`/random/` を止める）＝塞がる側から始まるので、
+  消す害は OFF にしていたサイトがもう一度切り替える手間だけ。`uninstall.php` の docblock にも例外である理由を書く。
 - 「消さない」ものは、`uninstall.php` の docblock に**なぜ消さないか**を書く（空にしない）。
 - ★★★ **検証は管理画面の「削除」でやらない**（シンボリックリンク越しにこのリポジトリの中身が全部消える）。
   `require_once ABSPATH . 'wp-admin/includes/plugin.php'; uninstall_plugin( 'etbs-account-guard/etbs-account-guard.php' );` を CLI で呼ぶ。
@@ -765,3 +769,84 @@ ID とパスワードの両方が入力されていればモードに関わら�
 - [ ] [C] 期限切れ・設定を「無効」に変えた・日数を縮めた、のどれでも古い Cookie は効かない
 - [ ] [C] パスワードの再設定・プロフィールでの変更・`wp_set_password()`・解除のチェックボックスの4つで全部消える。ログイン時のハッシュ作り直しでは消えない（陽性対照：表示名の変更では消えない）
 - [ ] [C] 21台目で一番古いものが消える
+
+---
+
+## 8. その他の強化（1.4.0）
+
+issue #41（2026-12-10 の grill-me の決定）を書き写したもの。WordPress 7.2 で本体に入った `/random/`（公開記事へランダムに 302 で飛ばす）を止められるようにし、
+あわせて 7.2 で既定が変わった `WP_ENVIRONMENT_TYPE=local` の落とし穴を管理者に知らせる。
+★ 版数は 1.4.0 の予定だが、**実装の PR では版数を上げない**（7.15 と同じく、新しい文字列を GlotPress に先に通すため）。
+
+### 8.1 7.2.0 本体の動き（ソースで確認済み・前提）
+
+- `WP::main()` → `WP::handle_random()`。`random` は `public_query_vars` に入っている＝`/?random=1` でもパーマリンク設定に関係なく動く。
+- 記事が選ばれると `template_redirect`（優先度 100）で `wp_random_content_redirect()` が `nocache_headers()`＋`X-Robots-Tag: noindex, follow`＋`wp_redirect( ..., 302 )`。対象は `post_status=publish`、GET/HEAD のみ。
+- フィルタ `wp_enable_random_content_redirect` を false にすると、`handle_random()` は何もせず、`wp_is_random_content_query()` も偽になり、書き換えルールも作られない。
+  **ただし保存済みの `rewrite_rules` に残った random のルールは作り直すまで残る**（その場合 `/random/` は random を無視したトップの一覧を 200 で出す。issue #41 の PR で Playground の 7.2 を使って実測）。
+- `/random/author/<nicename>/`：その投稿者に公開記事があれば 302、なければ 404。ログイン名の保護の g（`author_archive`）が ON だと `filter_pre_handle_404()` が `set_404()` を呼び、
+  `init_query_flags()` が `is_random` を false にするので、リダイレクトは取り消されて 404 になる（issue #41 の PR で Playground の 7.2 を使って実測：g が ON なら 404、OFF なら 302）。
+
+### 8.2 置き場所
+
+- 設定画面に新しいタブ **「その他の強化」/ "Hardening"**（スラッグ `hardening`）を足す（「拒否の記録」の前）。「ログイン名の保護」には入れない。
+- オプションは新しく1つ：`acgd_hardening`（`register_setting()` で登録。autoload は他の設定と同じ扱い）。
+  `get_defaults()`／`get_settings()` の形はログイン名の保護にそろえる＝**値が無い・壊れているときは既定値**。
+- 実装は `inc/class-acgd-hardening.php`（オプション・フック・判定）と `ACGD_Settings`（タブの描画・登録・sanitize）。
+
+### 8.3 項目1：/random/ を止める
+
+- キーは `block_random`。既定は **ON（止める）**。オプションがまだ無い既存サイト（更新しただけのサイト）も ON で始まる。
+- ON のとき `wp_enable_random_content_redirect` を false にする。**フィルタはプラグイン読み込み時に登録する**（書き換えルールの生成より前に効かせるため）。
+  ★ コールバックは呼ばれるたびにスイッチを読む（読み込み時に固定しない）。保存と同じリクエストで作り直すルールが、保存したばかりの値に従うようにするため。OFF の間は受け取った値をそのまま返す（他のプラグインの決定を上書きしない）。
+- **7.2 より前**（`function_exists( 'wp_is_random_content_redirect_enabled' )` が偽）では、項目を画面に出さない・フィルタも登録しない・ルールの作り直しもしない。保存された値は残す。
+- 書き換えルールの作り直しは次の3つ：
+  1. 設定を保存して値が変わったとき：`flush_rewrite_rules( false )`（`.htaccess` は書かない）。`update_option_acgd_hardening`／`add_option_acgd_hardening`（初回の保存）で、下の 2 と同じ比較を行う。
+  2. 「書き換えルール用の版数」をオプション `acgd_hardening_rewrite_version` に持つ。中身は **EAG の版数＋本体の `$wp_version`＋スイッチの値**（例 `1.4.0|7.2|1`）。
+     `init` の遅い段階（優先度 `PHP_INT_MAX`）で保存値と違えば1回だけ `flush_rewrite_rules( false )` して保存値を更新する（EAG の更新・本体の 7.2 への更新のどちらでも、保守先は「更新」を押すだけで効く）。
+     ★ EAG の版数は本体ファイルのヘッダから `get_file_data()` で読む（`ACGD_VERSION` を作らない。3.7）。
+  3. 停止（deactivation）時：作り直さず **`rewrite_rules` のオプションを消すだけ**（停止の処理中はまだフィルタが効いているため）。次のリクエストで EAG 抜きのルールが作られ、本体の /random/ が戻る。
+     ★ **書き換えルール用の版数も消す。** 残すと、再び有効にしたときに保存値が一致して作り直されず、停止中に作られた random 入りのルールが残る（`/random/` がトップの一覧を 200 で出す）。
+- リクエスト時に 404 にする保険は付けない（`matched_query` を読む処理は 7.3 以降で壊れやすい）。
+- ★ マルチサイトのネットワーク停止では、停止の処理は今のサイトでしか走らない（本体の `register_deactivation_hook()` の動き）。他のサイトの `rewrite_rules` は、そのサイトで次にルールが作り直されるまで random 抜きのまま。
+
+### 8.4 項目2：`WP_ENVIRONMENT_TYPE` が local の本番への警告
+
+- 7.2 から、`WP_ENVIRONMENT_TYPE` が `local` で `WP_DEBUG` 未定義なら WP_DEBUG は true（`WP_DEBUG_DISPLAY` の既定も true）＝エラーとサーバー内のパスが画面に出る。
+- 条件：`wp_get_environment_type() === 'local'` かつ `home_url()` のホストが `localhost`・`127.0.0.1`・`::1`・`*.local`・`*.test` のどれでもない。
+  （`wp_get_environment_type()` が無い 5.5 より前は production とみなす。ホストは小文字にし、IPv6 の角括弧を外して比べる）
+- 出す場所：「その他の強化」タブの中の診断表示だけ（管理者＝設定画面を開ける人のみ）。既存の診断（受信の確認など）と同じ見た目（`notice inline`）。条件に当たらないときは、環境の種類と「対応は不要」を出す。
+- 文言の要旨：「wp-config.php の `WP_ENVIRONMENT_TYPE` を production にするか、`define( 'WP_DEBUG', false );` を書いてください」。
+- **設定や wp-config を書き換える機能は付けない**（表示だけ）。
+- タブの中では、どの版でも出る項目2を先に、7.2 以降だけの項目1を後に置く（design-rules：条件によって出ない項目は末尾）。
+
+### 8.5 アプリケーションパスワード（7.2 で作成時にメール通知が入った）
+
+- コードは足さない。readme の FAQ に「アプリケーションパスワードは2段階認証を通らない」の問いを置き、「7.2 以降は作成時に本人へメールが届く」旨を1文足す。
+  （issue の時点では FAQ にこの説明が無く、Description と Known limitations にだけあった。Description は 2500 語の上限に近いので FAQ に置く）
+- 通知のフィルタを EAG で強制的に true にすることはしない。
+
+### 8.6 readme
+
+- Description は 2500 語の上限まで残り少ない（wp.org の parser は空白で区切った語を数える。1.3.1 の時点で 2474 語）。Description には「その他の強化」を1行だけ足し、詳しい説明は FAQ へ。
+- 変更履歴（版数見出しなしの未確定の行）：「WordPress 7.2 の /random/ を既定で止める（使う場合は設定で OFF）」「`WP_ENVIRONMENT_TYPE` が local の本番への警告」。
+
+### 8.7 アンインストール
+
+- 新しいオプション（設定 `acgd_hardening`・書き換えルール用の版数 `acgd_hardening_rewrite_version`）を `uninstall.php` の削除対象に足す。設定を消すのは案Aの例外（3.6）。
+
+### 8.8 やらないこと
+
+- 版数を上げる・タグ・SVN（Mac 側で人の承認を得て行う）。
+- `core/users-query`（7.2 の新しい本体の機能）への対応。ログイン中の人にだけ開いていて、今の EAG の範囲（ログインしていない訪問者）は変わらないため。
+
+### 受け入れ条件（1.4.0。E2E は WordPress 7.2.0 と 7.1 系）
+
+- [ ] 7.2 に新しく入れたとき：`/random/` と `/?random=1` が 302 にならない
+- [ ] **random のルールが保存済みのサイト**（EAG なしで 7.2 のパーマリンクを保存した状態）に EAG を入れて有効化／更新したとき：`/random/` がトップの一覧を 200 で出さない（「更新」の場面を再現した手順を PR に書く）
+- [ ] スイッチを OFF にして保存すると `/random/` が 302、ON に戻すと 302 でなくなる
+- [ ] EAG を停止すると `/random/` が 302 に戻る
+- [ ] 7.1 では「その他の強化」に項目1が出ない（タブ自体は項目2があるので出す）
+- [ ] ログイン名の保護の g を ON・ログアウト状態で `/random/author/<名前>/` が 404。g を OFF だと 302（本体どおり）
+- [ ] `WP_ENVIRONMENT_TYPE=local` かつ非ローカルのホストのときだけ警告が出る。ローカルのホストでは出ない
+- [ ] PHPUnit（既存のスタブ方式）で、既定値・壊れたオプション・版数の比較を確かめる

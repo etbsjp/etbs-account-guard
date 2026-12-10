@@ -214,3 +214,6 @@ if ( ! function_exists( 'wp_strip_all_tags' ) ) {
 
 require_once dirname( __DIR__, 2 ) . '/inc/class-acgd-time.php';
 require_once dirname( __DIR__, 2 ) . '/inc/class-acgd-two-step.php';
+require_once dirname( __DIR__, 2 ) . '/inc/class-acgd-hardening.php';
+// Only defines the class; the tests call its sanitize callbacks alone. / クラスを定義するだけ。テストは sanitize コールバックだけを呼ぶ。
+require_once dirname( __DIR__, 2 ) . '/inc/class-acgd-settings.php';

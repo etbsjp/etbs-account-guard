@@ -72,6 +72,8 @@ If Access Restriction ever locks everyone out, add `define( 'ACGD_DISABLE_RESTRI
 
 If nobody can sign in because verification codes do not arrive, add `define( 'ACGD_DISABLE_TWO_STEP', true );` to `wp-config.php`. This stops Two-Step Verification only; Access Restriction and Login Name Protection keep working. Define it also on a copy of your site whose email sending is turned off. When the switch is taken off again, users who need a code and signed in while it was on are signed out once on their next request. The two switches are independent. While a switch is on, a warning is shown on the admin screens.
 
+The Hardening tab turns off the `/random/` address of WordPress 7.2 and warns when a live site is set as a local environment.
+
 = What it does not do =
 
 Authenticator apps (TOTP), login attempt limits, CAPTCHA and firewalls are not included. Two-Step Verification is limited to a code sent by email. Use a dedicated security plugin for the others. The `?author=` redirect and the login messages overlap with some of those plugins; having both does no harm.
@@ -115,7 +117,7 @@ No. Each item returns to the behavior of WordPress itself when it is turned off.
 
 = What is removed when I delete the plugin? =
 
-Deleting the plugin removes the denial log of Access Restriction, the saved result of the BASIC authentication receive diagnosis (rebuilt the next time it is run), the sign-in attempts, send records, confirmations and trusted devices of Two-Step Verification, a few internal records and cached counts, and, if present, the update check data left behind by an earlier version distributed outside WordPress.org. All settings, including the per-role and per-user Access Restriction modes, IP lists, BASIC authentication IDs and password hashes, and the per-role and per-user Two-Step Verification settings (including the number of days a device is trusted), are kept so that they come back if you install the plugin again.
+Deleting the plugin removes the denial log of Access Restriction, the saved result of the BASIC authentication receive diagnosis (rebuilt the next time it is run), the sign-in attempts, send records, confirmations and trusted devices of Two-Step Verification, the setting of the Hardening tab (it starts again from the default, `/random/` turned off), a few internal records and cached counts, and, if present, the update check data left behind by an earlier version distributed outside WordPress.org. All other settings, including the per-role and per-user Access Restriction modes, IP lists, BASIC authentication IDs and password hashes, and the per-role and per-user Two-Step Verification settings (including the number of days a device is trusted), are kept so that they come back if you install the plugin again.
 
 = Does Two-Step Verification change anything right after updating? =
 
@@ -141,6 +143,16 @@ First click "Send a confirmation code" at the top of the tab (or in the Two-Step
 
 A session of a user who needs a code is kept only if it went through the code (or was created inside such a session). Sessions from before the feature was turned on, and sessions created by other plugins' sign-in methods, are signed out on their next request. The `acgd_two_step_session_exempt` filter can keep them.
 
+= What does the Hardening tab do? =
+
+**Random post address** – WordPress 7.2 added `/random/` and `/?random=1`, which send visitors to a randomly chosen published post. This plugin turns them off by default, also on sites that only updated the plugin. To use them, uncheck "Random post address" on the Hardening tab and save. The rewrite rules are rebuilt without editing `.htaccess`, and deactivating the plugin brings the addresses back. Before WordPress 7.2, the switch is not shown.
+
+**Environment type** – From WordPress 7.2, when `WP_ENVIRONMENT_TYPE` is `local` and `WP_DEBUG` is not defined, debug mode is turned on, so error messages and file paths of the server are shown to visitors. The tab warns when `WP_ENVIRONMENT_TYPE` is `local` on a site whose address is not a local one (`localhost`, `127.0.0.1`, `::1`, `*.local` or `*.test`). It only shows the warning: set `WP_ENVIRONMENT_TYPE` to `production` in `wp-config.php`, or add `define( 'WP_DEBUG', false );`.
+
+= Do application passwords go through Two-Step Verification? =
+
+No. They keep working for the REST API and XML-RPC without a code, and can only be created while signed in. From WordPress 7.2, the user receives an email when an application password is created for their account.
+
 = Does it work on multisite? =
 
 Two-Step Verification is not available on multisite: the login cookie can be shared across the network, so a site without it would let people in. The other features work as before.
@@ -158,6 +170,9 @@ When the server (or another plugin) asks for its own BASIC sign-in on the same a
 5. The Denial Log tab, listing denied sign-ins and requests with the date and time, user, IP address and where it happened.
 
 == Changelog ==
+
+* [ New Feature ] Added the Hardening tab, which turns off the random post address of WordPress 7.2 (`/random/`) by default. To use the address, uncheck it on the tab.
+* [ New Feature ] Added a warning on the Hardening tab when a live site has `WP_ENVIRONMENT_TYPE` set to `local`.
 
 = 1.3.1 =
 * [ Bug Fix ] Fixed the receive diagnosis reporting success when the server's own BASIC authentication covered only the login and admin screens. If you use or plan to use BASIC authentication mode, run the receive diagnosis again after updating.

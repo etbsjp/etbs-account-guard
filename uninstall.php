@@ -55,7 +55,7 @@
  *   セッションの期限切れやログアウトで本体がセッションごと（印ごと）消す。このプラグインが無くなれば
  *   何もしないキーのために本体のメタを書き換えると、セッションを壊すおそれがあるため触らない。
  *
- * Deleted / 消すもの（一時状態）:
+ * Deleted / 消すもの（一時状態。例外として `acgd_hardening` の設定値も）:
  * - `external_updates-etbs-account-guard` (site option) … update check state left behind by
  *   plugin-update-checker, a library that a previous self-distributed build of this plugin bundled (the
  *   wordpress.org build does not; self-updaters are not allowed there). On a site upgraded from that build,
@@ -151,6 +151,23 @@
  *   ユーザーごとの送信の記録・受信確認の印（docs/spec.md 7.2）。どれも数分〜1時間の寿命で、中身の時刻で
  *   判定し、次のログインで作り直される。利用者が設定したものではない。名前にハッシュやユーザー ID を
  *   含むので、`_` を $wpdb->esc_like() で逃がした LIKE の1回で消す（逃がさないと `_` は任意の1文字になる）。
+ * - `acgd_hardening` (1.4.0, Hardening, option) … the switch that stops the random post address of WordPress
+ *   7.2 (`/random/`), set by the user on the Hardening tab. **An exception to policy A**: it is a value the user
+ *   set, yet it is deleted, by the decision of issue #41 (docs/spec.md 3.6 and 8). Installing the plugin again
+ *   starts from the default (stopped), which is the protected side, so losing it does no harm beyond one more
+ *   click for a site that had turned it off. Registered with register_setting(), so it never shows up in an
+ *   update_option() search.
+ *   （1.4.0・その他の強化・オプション）WordPress 7.2 のランダムな記事のアドレス（`/random/`）を止める
+ *   スイッチ。利用者が「その他の強化」タブで設定した値。**案Aの例外**で、利用者が設定した値だが、issue #41 の
+ *   決定により消す（docs/spec.md 3.6・8）。入れ直すと既定（止める）＝塞がる側から始まるので、消す害は
+ *   OFF にしていたサイトがもう一度切り替える手間だけ。register_setting() で登録しているため、
+ *   update_option() を検索しても現れない。
+ * - `acgd_hardening_rewrite_version` (1.4.0, Hardening, option) … what the saved rewrite rules were built for
+ *   (this plugin's version, the WordPress version and the switch above). An internal record, rebuilt on the
+ *   first request after installing again; nothing a user configured.
+ *   （1.4.0・その他の強化・オプション）保存済みの書き換えルールが何に合わせて作られたか（このプラグインの
+ *   版数・本体の版数・上のスイッチ）。内部の記録で、入れ直した後の最初のリクエストで作り直される。
+ *   利用者が設定したものではない。
  * - `acgd_trusted_devices` user meta (1.3.0, docs/spec.md 7.8) … trusted devices: a temporary state with its
  *   own expiry; deleting it only means entering a code once more.
  *   （1.3.0・docs/spec.md 7.8）ユーザーメタ `acgd_trusted_devices`。信頼した端末。期限付きの一時状態で、
@@ -235,3 +252,10 @@ global $wpdb;
 $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'acgd_2s_' ) . '%' ) );
 delete_metadata( 'user', 0, 'acgd_trusted_devices', '', true );
 delete_option( 'acgd_two_step_fault' );
+
+// Hardening (1.4.0, docs/spec.md 8): the switch (an exception to policy A, by issue #41) and the rewrite rules
+// version; see the docblock above.
+// その他の強化（1.4.0・docs/spec.md 8）：スイッチ（issue #41 の決定による案Aの例外）と書き換えルール用の版数。
+// 上の docblock を参照。
+delete_option( 'acgd_hardening' );
+delete_option( 'acgd_hardening_rewrite_version' );

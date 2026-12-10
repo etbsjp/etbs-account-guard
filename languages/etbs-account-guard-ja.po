@@ -2018,3 +2018,67 @@ msgstr ""
 #: inc/func.php:421
 msgid "Login Name Protection is not affected."
 msgstr "ログイン名の保護には影響しません。"
+
+#: inc/class-acgd-settings.php:169
+msgid "Hardening"
+msgstr "その他の強化"
+
+#: inc/class-acgd-settings.php:1555
+msgid "WordPress features"
+msgstr "WordPress の機能"
+
+#: inc/class-acgd-settings.php:1563 inc/class-acgd-settings.php:1730
+msgid "Random post address"
+msgstr "ランダムな記事のアドレス"
+
+#: inc/class-acgd-settings.php:1606
+msgid "Other measures that protect a live site."
+msgstr "公開中のサイトを守る、その他の対策です。"
+
+#: inc/class-acgd-settings.php:1632
+msgid "Environment type"
+msgstr "環境の種類"
+
+#. translators: %s: environment type of this site, such as production
+#: inc/class-acgd-settings.php:1645
+#, php-format
+msgid "The environment type of this site is %s."
+msgstr "このサイトの環境の種類は %s です。"
+
+#: inc/class-acgd-settings.php:1648
+msgid "No action is needed."
+msgstr "対応は不要です。"
+
+#. translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: its value, local
+#: inc/class-acgd-settings.php:1667
+#, php-format
+msgid "%1$s is %2$s, but the address of this site is not a local one."
+msgstr "%1$s が %2$s になっていますが、このサイトのアドレスはローカルのものではありません。"
+
+#. translators: %s: name of the constant, WP_DEBUG
+#: inc/class-acgd-settings.php:1684
+#, php-format
+msgid "From WordPress 7.2, this turns on debug mode unless %s is defined, and error messages and file paths of the server are shown to visitors."
+msgstr "WordPress 7.2 以降では、%s を定義していない限りこの設定でデバッグモードがオンになり、エラーメッセージやサーバー内のファイルのパスが訪問者に表示されます。"
+
+#. translators: 1: name of the constant, WP_ENVIRONMENT_TYPE, 2: the value to set, production, 3: line to add to wp-config.php
+#: inc/class-acgd-settings.php:1689
+#, php-format
+msgid "In wp-config.php, set %1$s to %2$s, or add %3$s."
+msgstr "wp-config.php で %1$s を %2$s にするか、%3$s を追加してください。"
+
+#. translators: 1: address of the random post, /random/, 2: the same with a query string, /?random=1
+#: inc/class-acgd-settings.php:1715
+#, php-format
+msgid "While this is off, %1$s and %2$s send visitors to a randomly chosen published post."
+msgstr "オフの間は、%1$s と %2$s で、公開済みの記事からランダムに選んだ1件へ訪問者が転送されます。"
+
+#: inc/class-acgd-settings.php:1719
+msgid "Uncheck this only if your site links to these addresses."
+msgstr "サイトからこれらのアドレスへリンクしている場合だけ、チェックを外してください。"
+
+#. translators: %s: address of the random post, /random/
+#: inc/class-acgd-settings.php:1737
+#, php-format
+msgid "Turn off the random post address (%s) added in WordPress 7.2"
+msgstr "WordPress 7.2 で追加されたランダムな記事のアドレス (%s) を止める"

@@ -1,0 +1,307 @@
+<?php
+/**
+ * Hardening (section 8 of docs/spec.md): the random content redirect of WordPress 7.2 and the warning about a
+ * live site that is set as a local environment.
+ * その他の強化（docs/spec.md 8節）：WordPress 7.2 のランダムな記事への転送と、local の環境として設定された
+ * 公開サイトへの警告。
+ *
+ * The settings tab itself is drawn by ACGD_Settings; this class holds the option, the hooks and the checks.
+ * 設定タブの描画は ACGD_Settings が行う。このクラスはオプション・フック・判定を持つ。
+ *
+ * @package etbs-account-guard
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Hooks and helpers of the Hardening tab. / 「その他の強化」タブのフックと補助関数。
+ */
+class ACGD_Hardening {
+
+	/**
+	 * Option that stores the switches of this tab (registered with register_setting()).
+	 * このタブのスイッチを保存するオプション（register_setting() で登録）。
+	 *
+	 * @var string
+	 */
+	const OPTION = 'acgd_hardening';
+
+	/**
+	 * Option that stores the rewrite rules version: what the saved rewrite rules were built for
+	 * (see get_rewrite_version()).
+	 * 書き換えルール用の版数を保存するオプション。保存済みの書き換えルールが何に合わせて作られたか
+	 * （get_rewrite_version() を参照）。
+	 *
+	 * @var string
+	 */
+	const REWRITE_VERSION_OPTION = 'acgd_hardening_rewrite_version';
+
+	/**
+	 * Registers the hooks. / フックを登録する。
+	 *
+	 * Called while the plugin is loaded, so the filter is already in place when WordPress builds the
+	 * rewrite rules in the same request.
+	 * プラグインの読み込み中に呼ぶ。同じリクエストで本体が書き換えルールを作るときに、フィルタが既に効いているようにするため。
+	 *
+	 * @return void
+	 */
+	public static function init() {
+		// Before WordPress 7.2 there is nothing to stop: no filter, no rebuild. The saved value is kept.
+		// 7.2 より前は止める対象が無い。フィルタも作り直しもしない。保存した値は残す。
+		if ( ! self::is_random_supported() ) {
+			return;
+		}
+
+		add_filter( 'wp_enable_random_content_redirect', array( __CLASS__, 'filter_enable_random_content_redirect' ) );
+
+		// Rebuild the rewrite rules when the plugin, WordPress or the switch has changed. Late in init, after
+		// post types and taxonomies have added their rules.
+		// プラグイン・本体・スイッチのどれかが変わったら書き換えルールを作り直す。投稿タイプ・タクソノミーが
+		// ルールを足した後の、init の遅い段階で行う。
+		add_action( 'init', array( __CLASS__, 'maybe_refresh_rewrite_rules' ), PHP_INT_MAX );
+
+		// Saving the tab with a changed value rebuilds them at once. add_option_* covers the first save.
+		// タブの保存で値が変わったら、すぐに作り直す。初回の保存は add_option_* で拾う。
+		add_action( 'add_option_' . self::OPTION, array( __CLASS__, 'maybe_refresh_rewrite_rules' ) );
+		add_action( 'update_option_' . self::OPTION, array( __CLASS__, 'maybe_refresh_rewrite_rules' ) );
+
+		register_deactivation_hook( ACGD_PLUGIN_FILE, array( __CLASS__, 'on_deactivation' ) );
+	}
+
+	/*-------------------------------------------*/
+	/* Settings / 設定
+	/*-------------------------------------------*/
+
+	/**
+	 * Returns the default switches. / スイッチの既定値を返す。
+	 *
+	 * The keys are also the list of allowed keys for the sanitize callback of the settings screen.
+	 * このキーは、設定画面の sanitize コールバックが許可するキーの一覧も兼ねる。
+	 *
+	 * @return bool[] Switch name => enabled. / スイッチ名 => 有効かどうか。
+	 */
+	public static function get_defaults() {
+		return array(
+			// On: stop /random/. A site that only updated the plugin starts on too.
+			// ON＝/random/ を止める。プラグインを更新しただけのサイトも ON で始まる。
+			'block_random' => true,
+		);
+	}
+
+	/**
+	 * Returns the saved switches merged over the defaults. / 保存済みのスイッチを既定値に重ねて返す。
+	 *
+	 * A missing or broken option falls back to the defaults. / オプションが無い・壊れているときは既定値に倒す。
+	 *
+	 * @return bool[] Switch name => enabled. / スイッチ名 => 有効かどうか。
+	 */
+	public static function get_settings() {
+		$defaults = self::get_defaults();
+		$saved    = get_option( self::OPTION, array() );
+		if ( ! is_array( $saved ) ) {
+			$saved = array();
+		}
+
+		$settings = array();
+		foreach ( $defaults as $key => $default ) {
+			$settings[ $key ] = array_key_exists( $key, $saved ) ? (bool) $saved[ $key ] : $default;
+		}
+
+		return $settings;
+	}
+
+	/**
+	 * Tells whether one switch is turned on. / 1つのスイッチが ON かどうかを返す。
+	 *
+	 * @param string $key Switch name (a key of get_defaults()). / スイッチ名（get_defaults() のキー）。
+	 * @return bool Whether it is on. / ON かどうか。
+	 */
+	public static function is_enabled( $key ) {
+		$settings = self::get_settings();
+
+		return ! empty( $settings[ $key ] );
+	}
+
+	/*-------------------------------------------*/
+	/* Item 1: /random/ / 項目1：/random/
+	/*-------------------------------------------*/
+
+	/**
+	 * Tells whether WordPress has the random content redirect (7.2 or later).
+	 * 本体にランダムな記事への転送があるか（7.2 以降か）を返す。
+	 *
+	 * @return bool
+	 */
+	public static function is_random_supported() {
+		return function_exists( 'wp_is_random_content_redirect_enabled' );
+	}
+
+	/**
+	 * Turns the random content redirect off while the switch is on (filter wp_enable_random_content_redirect).
+	 * スイッチが ON の間、ランダムな記事への転送を止める（wp_enable_random_content_redirect フィルタ）。
+	 *
+	 * The switch is read on every call rather than fixed when the plugin loads: saving the tab rebuilds the
+	 * rewrite rules in the same request, and they must follow the value just saved.
+	 * While the switch is off, the value from WordPress and other plugins is passed through unchanged.
+	 * スイッチは読み込み時に固定せず、呼ばれるたびに読む。タブを保存すると同じリクエストで書き換えルールを
+	 * 作り直すので、保存したばかりの値に従う必要がある。
+	 * OFF の間は、本体や他のプラグインが決めた値をそのまま返す。
+	 *
+	 * @param bool $enabled Whether the redirect is enabled. / 転送が有効かどうか。
+	 * @return bool
+	 */
+	public static function filter_enable_random_content_redirect( $enabled ) {
+		if ( self::is_enabled( 'block_random' ) ) {
+			return false;
+		}
+
+		return $enabled;
+	}
+
+	/**
+	 * Builds the rewrite rules version from its three parts. / 書き換えルール用の版数を3つの要素から組み立てる。
+	 *
+	 * @param string $plugin_version Version of this plugin. / このプラグインの版数。
+	 * @param string $wp_version     Version of WordPress. / 本体の版数。
+	 * @param bool   $block_random   Whether /random/ is stopped. / /random/ を止めているか。
+	 * @return string Such as "1.4.0|7.2|1". / 例 "1.4.0|7.2|1"。
+	 */
+	public static function build_rewrite_version( $plugin_version, $wp_version, $block_random ) {
+		return implode( '|', array( (string) $plugin_version, (string) $wp_version, $block_random ? '1' : '0' ) );
+	}
+
+	/**
+	 * Returns the rewrite rules version for the current request. / 今のリクエストの書き換えルール用の版数を返す。
+	 *
+	 * The plugin version is read from the header of the main file, so no third place holds the version
+	 * (docs/spec.md 3.7).
+	 * プラグインの版数は本体ファイルのヘッダから読む。版数の置き場を3つ目に増やさないため（docs/spec.md 3.7）。
+	 *
+	 * @return string
+	 */
+	public static function get_rewrite_version() {
+		$header = get_file_data( ACGD_PLUGIN_FILE, array( 'Version' => 'Version' ) );
+		$wp     = isset( $GLOBALS['wp_version'] ) ? $GLOBALS['wp_version'] : '';
+
+		return self::build_rewrite_version( $header['Version'], $wp, self::is_enabled( 'block_random' ) );
+	}
+
+	/**
+	 * Tells whether the saved rewrite rules version differs from the current one.
+	 * 保存済みの書き換えルール用の版数が、今のものと違うかを返す。
+	 *
+	 * @param mixed  $saved   Saved value (false when there is none). / 保存済みの値（無ければ false）。
+	 * @param string $current Current version. / 今の版数。
+	 * @return bool
+	 */
+	public static function is_rewrite_version_stale( $saved, $current ) {
+		return ! is_string( $saved ) || $saved !== $current;
+	}
+
+	/**
+	 * Rebuilds the rewrite rules once when the rewrite rules version has changed (init, and saving the tab).
+	 * 書き換えルール用の版数が変わっていたら、書き換えルールを1回だけ作り直す（init と、タブの保存）。
+	 *
+	 * flush_rewrite_rules( false ) leaves .htaccess alone (CLAUDE.md: never rewrite .htaccess).
+	 * flush_rewrite_rules( false ) は .htaccess を書かない（CLAUDE.md：.htaccess を自動で書き換えない）。
+	 *
+	 * @return void
+	 */
+	public static function maybe_refresh_rewrite_rules() {
+		$current = self::get_rewrite_version();
+		if ( ! self::is_rewrite_version_stale( get_option( self::REWRITE_VERSION_OPTION ), $current ) ) {
+			return;
+		}
+
+		flush_rewrite_rules( false );
+		update_option( self::REWRITE_VERSION_OPTION, $current, true );
+	}
+
+	/**
+	 * On deactivation, drops the saved rewrite rules and the rewrite rules version.
+	 * 停止時に、保存済みの書き換えルールと書き換えルール用の版数を消す。
+	 *
+	 * The rules are not rebuilt here: this plugin's filter still runs during deactivation, so they would be
+	 * built without /random/ again. Deleting them lets the next request build them without this plugin.
+	 * The version is deleted too; otherwise, after activating the plugin again, the saved version would still
+	 * match and the rules built while the plugin was off (with /random/) would be kept.
+	 * ここでは作り直さない。停止の処理中はまだこのプラグインのフィルタが効くので、/random/ 抜きで作られてしまう。
+	 * 消しておけば、次のリクエストでこのプラグイン抜きのルールが作られる。
+	 * 版数も消す。残すと再び有効にしたときに保存済みの版数が一致し、停止中に作られた（/random/ 入りの）ルールが残る。
+	 *
+	 * @return void
+	 */
+	public static function on_deactivation() {
+		delete_option( self::REWRITE_VERSION_OPTION );
+		if ( self::is_random_supported() ) {
+			delete_option( 'rewrite_rules' );
+		}
+	}
+
+	/*-------------------------------------------*/
+	/* Item 2: WP_ENVIRONMENT_TYPE / 項目2：WP_ENVIRONMENT_TYPE
+	/*-------------------------------------------*/
+
+	/**
+	 * Tells whether a host name is a local one: localhost, 127.0.0.1, ::1, *.local or *.test.
+	 * ホスト名がローカルのものか（localhost・127.0.0.1・::1・*.local・*.test）を返す。
+	 *
+	 * @param mixed $host Host name, as wp_parse_url() returns it (an IPv6 address may be in brackets).
+	 *                    ホスト名。wp_parse_url() が返す形（IPv6 のアドレスは角括弧付きのことがある）。
+	 * @return bool False for an empty or non-string value. / 空・文字列でない値は false。
+	 */
+	public static function is_local_host( $host ) {
+		if ( ! is_string( $host ) ) {
+			return false;
+		}
+
+		$host = strtolower( trim( $host, '[]' ) );
+		if ( '' === $host ) {
+			return false;
+		}
+		if ( in_array( $host, array( 'localhost', '127.0.0.1', '::1' ), true ) ) {
+			return true;
+		}
+
+		foreach ( array( '.local', '.test' ) as $suffix ) {
+			if ( strlen( $host ) > strlen( $suffix ) && substr( $host, -strlen( $suffix ) ) === $suffix ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Tells whether to warn: the environment type is local, but the host is not a local one.
+	 * 警告するかを返す。環境の種類が local なのに、ホストがローカルのものではないとき。
+	 *
+	 * @param string $environment_type Result of wp_get_environment_type(). / wp_get_environment_type() の結果。
+	 * @param mixed  $host             Host of home_url(). / home_url() のホスト。
+	 * @return bool
+	 */
+	public static function should_warn_environment( $environment_type, $host ) {
+		return 'local' === $environment_type && ! self::is_local_host( $host );
+	}
+
+	/**
+	 * Returns the environment type of this site. / このサイトの環境の種類を返す。
+	 *
+	 * @return string 'production' where wp_get_environment_type() does not exist (before WordPress 5.5).
+	 *                wp_get_environment_type() が無い本体（5.5 より前）では 'production'。
+	 */
+	public static function get_environment_type() {
+		return function_exists( 'wp_get_environment_type' ) ? wp_get_environment_type() : 'production';
+	}
+
+	/**
+	 * Tells whether this site should show the environment warning. / このサイトで環境の警告を出すかを返す。
+	 *
+	 * @return bool
+	 */
+	public static function needs_environment_warning() {
+		return self::should_warn_environment( self::get_environment_type(), wp_parse_url( home_url(), PHP_URL_HOST ) );
+	}
+}
