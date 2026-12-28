@@ -457,6 +457,7 @@ class ACGD_Two_Step {
 		add_action( 'admin_init', array( __CLASS__, 'check_session_on_request' ), ACGD_Access_Restriction::ADMIN_INIT_PRIORITY );
 		add_action( 'parse_request', array( __CLASS__, 'check_session_before_query' ), 20 ); // Before the main query, as Access Restriction does. / アクセス制限と同じく、メインクエリより前。
 		add_action( 'template_redirect', array( __CLASS__, 'check_session_on_request' ) );
+		add_action( 'init', array( __CLASS__, 'check_session_on_comment_post' ), 0 ); // As Access Restriction does. / アクセス制限と同じ。
 		add_filter( 'rest_authentication_errors', array( __CLASS__, 'filter_rest_authentication_errors' ), ACGD_Access_Restriction::REST_AUTHENTICATION_PRIORITY + 10 );
 
 		// A password change clears this user's attempts, send records (7.5) and trusted devices (7.8).
@@ -3156,6 +3157,18 @@ class ACGD_Two_Step {
 			$user_id = get_current_user_id();
 			self::enforce_session_mark();
 			ACGD_Access_Restriction::send_nocache_if_signed_out( $user_id );
+		}
+	}
+
+	/**
+	 * The same check for a comment submission, which reaches none of the other hooks (7.6).
+	 * 他のフックを通らないコメント投稿のときの、同じ判定（7.6）。
+	 *
+	 * @return void
+	 */
+	public static function check_session_on_comment_post() {
+		if ( ACGD_Access_Restriction::is_comment_post_request() ) {
+			self::enforce_session_mark();
 		}
 	}
 

@@ -177,6 +177,10 @@ Unlike this filter, `acgd_two_step_session_exempt` is asked on every request and
 
 No. They keep working for the REST API and XML-RPC without a code, and can only be created while signed in. From WordPress 7.2, the user receives an email when an application password is created for their account.
 
+= Can a user in BASIC authentication mode sign in through XML-RPC? =
+
+Only if the XML-RPC client also sends that user's BASIC authentication ID and password with the request. Without them the sign-in is refused with the same message as a wrong password.
+
 = Does it work on multisite? =
 
 Two-Step Verification is not available on multisite: the login cookie can be shared across the network, so a site without it would let people in. The other features work as before.
@@ -198,6 +202,8 @@ When the server (or another plugin) asks for its own BASIC sign-in on the same a
 * [ New Feature ] Added the `acgd_two_step_trusted_sign_in` filter, which lets code on your site accept certain external sign-ins without a verification code. Nothing changes unless code uses it.
 * [ Bug Fix ] When a session is signed out on an admin screen, the browser is now sent to the login screen.
 * [ Bug Fix ] On public pages, the session and BASIC authentication checks now run before the page content is loaded.
+* [ Bug Fix ] The session and BASIC authentication checks now also apply when a comment is submitted.
+* [ Bug Fix ] XML-RPC sign-ins of a user in BASIC authentication mode now require that user's BASIC credentials.
 
 = 1.4.0 =
 * [ New Feature ] Added the Hardening tab, which turns off the random post address of WordPress 7.2 (`/random/`) by default. To use the address, uncheck it on the tab.

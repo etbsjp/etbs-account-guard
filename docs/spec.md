@@ -247,6 +247,8 @@ wordpress.org へ提出できる形にする過程（issue #13）でダッシュ
   どのファイルが動いているかは `wp_doing_ajax()` や `SCRIPT_NAME` ではなく `SCRIPT_FILENAME` で見る。
   ★ **公開側の判定はメインクエリより前（`parse_request` 優先度 20）に行う。** 「未ログインとして続ける」は、取得する内容も未ログインと同じにすること。`template_redirect` にも掛けたままにする。
   ★ `/wp-admin/` だけの判定では、ログインしている人向けの `wp_ajax_*` や `admin_post_*` が素通りになる。
+- **コメントの投稿（`wp-comments-post.php`）**：上のどのフックも通らないので、`init` の優先度 0 で、実行中のファイルがこれのときだけ判定する（2段階認証の印の判定 7.6 も同じ）。拒否した投稿は未ログインの訪問者のものとして扱われる。
+  ★ `init`・`admin_menu` など、判定より前に動く他の処理は本人として動く（既知の限界）。
 - **アプリケーションパスワード**：対象のユーザーでは `wp_is_application_passwords_available_for_user` で使えなくする。REST 側でも `rest_authentication_errors` で判定する。
   ★ アプリケーションパスワードは `determine_current_user`（優先度 20）で認証され、`authenticate` / `wp_login` を通らない。
   ★ `REST_REQUEST` は `parse_request` で定義されるので、`init` の時点では REST かどうか分からない。
@@ -308,6 +310,9 @@ wordpress.org へ提出できる形にする過程（issue #13）でダッシュ
   ルート階層で出せば管理画面・admin-ajax・REST すべてに最初から付く。realm はサイトごとに1つ。
 - BASIC モードのユーザーがログインしたら、資格情報が付いていなければ確認画面を経由させる（`redirect_to` は `wp_validate_redirect` で検証する）。
 - 資格情報が付いていない・違うアクセスは、**そのリクエストだけ未ログインとして扱い、セッションは消さない**。管理画面のときだけ確認画面へ送る。
+  コメントの投稿にも同じ判定を掛ける（5.2）。
+- ★ **XML-RPC の普段のパスワードでのログインは、その利用者の BASIC の資格情報が付いていなければ拒否する**（誤ったパスワードと同じ共通のエラー。拒否の記録は `basic`）。XML-RPC には後から判定する機会が無いため、`wp_authenticate_user` で判定する。
+  本体は XML-RPC で `determine_current_user` を呼ばないので、資格情報の照合は `get_matched_user()` がその場で行う。
   キャンセルしたときの 401 の本文には、ログアウトの手段（nonce 付き）を置く。
 - ★ **サーバー側の BASIC 認証と重なったときの確認画面（issue #32）。** 確認画面（`acgd_basic`）と「確認」の往復（`acgd_basic_verify`）は、401 を返す直前（`send_challenge_response()` の先頭）で「そのリクエストがサーバー自身の認証を既に通った印」を見る（`ACGD_Basic_Auth::has_passed_server_auth()`）。
   サーバー側の認証が掛かった場所では PHP に届く資格情報は常にサーバー側のものだけなので、このプラグインの照合は毎回失敗し、401 を返してもブラウザが入力を求め続けるだけになるため。

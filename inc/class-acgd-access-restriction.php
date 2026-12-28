@@ -241,6 +241,9 @@ class ACGD_Access_Restriction {
 		// メインクエリを判定後のユーザーで実行させる。優先度 20 は、REST API が 10 で抜けた後。
 		add_action( 'parse_request', array( __CLASS__, 'check_access_before_query' ), 20 );
 		add_action( 'template_redirect', array( __CLASS__, 'check_access_on_request' ) );
+		// wp-comments-post.php reaches none of the hooks above. Priority 0: before other init handlers act as the user.
+		// wp-comments-post.php は上のフックをどれも通らない。優先度 0：他の init の処理が本人として動く前に。
+		add_action( 'init', array( __CLASS__, 'check_access_on_comment_post' ), 0 );
 	}
 
 	/*-------------------------------------------*/
@@ -1500,6 +1503,36 @@ class ACGD_Access_Restriction {
 		}
 	}
 
+	/**
+	 * Tells whether the running file is wp-comments-post.php. Pure. / 実行中のファイルが wp-comments-post.php かを返す。
+	 *
+	 * @param string $script_filename Path of the running script. / 実行中のスクリプトのパス。
+	 * @return bool Whether it is. / そうか。
+	 */
+	public static function is_comment_post_script( $script_filename ) {
+		return 'wp-comments-post.php' === basename( $script_filename );
+	}
+
+	/**
+	 * Tells whether the current request is a comment submission (is_comment_post_script()). / いまのリクエストがコメントの投稿かを返す。
+	 *
+	 * @return bool Whether it is. / そうか。
+	 */
+	public static function is_comment_post_request() {
+		return self::is_comment_post_script( isset( $_SERVER['SCRIPT_FILENAME'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_FILENAME'] ) ) : '' );
+	}
+
+	/**
+	 * check_access_on_request() for a comment submission (docs/spec.md 5.2). / コメント投稿のときの check_access_on_request()（docs/spec.md 5.2）。
+	 *
+	 * @return void
+	 */
+	public static function check_access_on_comment_post() {
+		if ( self::is_comment_post_request() ) {
+			self::check_access_on_request();
+		}
+	}
+
 	/*-------------------------------------------*/
 	/* Hooks / フック
 	/*-------------------------------------------*/
@@ -1535,13 +1568,23 @@ class ACGD_Access_Restriction {
 				}
 			}
 
+			// XML-RPC has no later access to judge: the password sign-in is the access, so BASIC is required here.
+			// XML-RPC には後から判定する機会が無い：パスワードでのログインがそのまま利用なので、ここで BASIC を求める。
+			if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST
+				&& in_array( self::MODE_BASIC, self::get_effective_modes( $user ), true )
+				&& ! ACGD_Basic_Auth::request_satisfies( $user ) ) {
+				self::log_denial( $user->ID, self::get_remote_addr(), 'basic' );
+
+				return ACGD_Invalid_Credentials::get_login_error();
+			}
+
 			/*
-			 * MODE_BASIC is never judged here, on purpose (docs/spec.md 5.3): unlike IP restriction, BASIC
-			 * authentication does not gate the WordPress login form itself. It is enforced afterwards, on the
+			 * Apart from XML-RPC above, MODE_BASIC is not judged here, on purpose (docs/spec.md 5.3): unlike IP
+			 * restriction, BASIC authentication does not gate the WordPress login form itself. It is enforced afterwards, on the
 			 * next access, by check_access_on_request() / filter_rest_authentication_errors(); a BASIC-mode
 			 * user's login succeeds normally here and is challenged for their BASIC credentials on the next
 			 * admin request instead.
-			 * MODE_BASIC はここでは意図的に判定しない（docs/spec.md 5.3）。IP 制限と違い、BASIC 認証は
+			 * 上の XML-RPC を除き、MODE_BASIC はここでは意図的に判定しない（docs/spec.md 5.3）。IP 制限と違い、BASIC 認証は
 			 * WordPress のログインフォーム自体を関門にしない。判定は次のアクセスで
 			 * check_access_on_request() / filter_rest_authentication_errors() が行う。BASIC モードの
 			 * ユーザーのログインはここでは普通に成功し、次の管理画面アクセスで BASIC の確認を求められる。

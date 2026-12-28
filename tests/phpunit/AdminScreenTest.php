@@ -48,4 +48,13 @@ class AdminScreenTest extends TestCase {
 	public function test_is_admin_screen( $is_admin, $script, $is_cli, $expected ) {
 		$this->assertSame( $expected, ACGD_Access_Restriction::is_admin_screen( $is_admin, $script, $is_cli ) );
 	}
+
+	/**
+	 * Only the comment submission file is matched. / コメント投稿のファイルだけが当たる。
+	 */
+	public function test_is_comment_post_script() {
+		$this->assertTrue( ACGD_Access_Restriction::is_comment_post_script( '/var/www/wp-comments-post.php' ) );
+		$this->assertFalse( ACGD_Access_Restriction::is_comment_post_script( '/var/www/index.php' ) );
+		$this->assertFalse( ACGD_Access_Restriction::is_comment_post_script( '' ) );
+	}
 }
