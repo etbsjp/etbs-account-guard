@@ -2102,3 +2102,7 @@ msgstr "サイトからこれらのアドレスへリンクしている場合だ
 #, php-format
 msgid "Turn off the random post address (%s) added in WordPress 7.2"
 msgstr "WordPress 7.2で追加されたランダムな記事のアドレス (%s) を止める"
+
+#: inc/class-acgd-two-step.php
+msgid "This site has code that lets some external sign-ins through without a verification code."
+msgstr "一部の外部ログインを、確認コードなしで通すコードが入っています。"

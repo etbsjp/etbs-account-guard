@@ -180,7 +180,38 @@ class TwoStepTest extends TestCase {
 		parent::setUp();
 		acgd_test_reset_options();
 		acgd_test_reset_user_meta();
+		acgd_test_reset_hooks();
+		acgd_test_reset_users();
+		$this->set_two_step_property( 'mark_user_id', 0 );
+		$this->set_two_step_property( 'reissue_user_id', 0 );
 		$GLOBALS['wpdb'] = new ACGD_Test_Wpdb();
+	}
+
+	/**
+	 * Clears what the tests registered, so it does not reach other test classes. / 登録したものを消し、他のテストクラスへ持ち越さない。
+	 *
+	 * @return void
+	 */
+	protected function tearDown(): void {
+		acgd_test_reset_hooks();
+		acgd_test_reset_users();
+		$this->set_two_step_property( 'mark_user_id', 0 );
+		$this->set_two_step_property( 'reissue_user_id', 0 );
+		parent::tearDown();
+	}
+
+	/**
+	 * Sets a private static property of ACGD_Two_Step (the state the login flow leaves in a request).
+	 * ACGD_Two_Step の private static プロパティを設定する（ログインの流れがリクエスト内に残す状態）。
+	 *
+	 * @param string $name  Property name. / プロパティ名。
+	 * @param mixed  $value Value. / 値。
+	 * @return void
+	 */
+	private function set_two_step_property( $name, $value ) {
+		$property = new ReflectionProperty( 'ACGD_Two_Step', $name );
+		$property->setAccessible( true );
+		$property->setValue( null, $value );
 	}
 
 	/**
@@ -1424,5 +1455,273 @@ class TwoStepTest extends TestCase {
 			$this->assertSame( $case['expected_cleared'], '' === get_user_meta( 5, 'acgd_trusted_devices', true ) && '' === get_user_meta( 6, 'acgd_trusted_devices', true ), $case['test_condition_name'] );
 			$this->assertSame( 'email', get_user_meta( 6, 'acgd_two_step_method', true ), $case['test_condition_name'] . '（他のメタは消さない）' );
 		}
+	}
+
+	/**
+	 * Tests ACGD_Two_Step::filter_attach_session_information() with the acgd_two_step_trusted_sign_in filter (7.6):
+	 * who is asked, what counts as trusted, and that errors never give a mark.
+	 * ACGD_Two_Step::filter_attach_session_information() と acgd_two_step_trusted_sign_in フィルタのテスト（7.6）。
+	 * 誰のときに聞くか、何を「認めた」とするか、エラーで印が付かないこと。
+	 *
+	 * User 5 is a target (editor => email), user 6 is not. / ユーザー5は対象者（editor => email）、6は対象外。
+	 *
+	 * @return void
+	 */
+	public function test_filter_attach_session_information() {
+		$return = function ( $value ) {
+			return function () use ( $value ) {
+				return $value;
+			};
+		};
+
+		$test_cases = array(
+			array(
+				'test_condition_name' => 'フィルタ未登録 => 印なし・故障も記録しない',
+				'callback'            => null,
+				'expected_marked'     => false,
+				'expected_asked'      => 0,
+			),
+			array(
+				'test_condition_name' => 'true => 印あり',
+				'callback'            => $return( true ),
+				'expected_marked'     => true,
+				'expected_asked'      => 1,
+			),
+			array(
+				'test_condition_name' => 'false => 印なし',
+				'callback'            => $return( false ),
+				'expected_marked'     => false,
+				'expected_asked'      => 1,
+			),
+			array(
+				'test_condition_name' => '1（true ではない） => 印なし',
+				'callback'            => $return( 1 ),
+				'expected_marked'     => false,
+				'expected_asked'      => 1,
+			),
+			array(
+				'test_condition_name' => "文字列 'no' => 印なし",
+				'callback'            => $return( 'no' ),
+				'expected_marked'     => false,
+				'expected_asked'      => 1,
+			),
+			array(
+				'test_condition_name' => 'オブジェクト（WP_Error の返し間違いなど） => 印なし',
+				'callback'            => $return( new stdClass() ),
+				'expected_marked'     => false,
+				'expected_asked'      => 1,
+			),
+			array(
+				'test_condition_name' => 'null（return の書き忘れ） => 印なし',
+				'callback'            => $return( null ),
+				'expected_marked'     => false,
+				'expected_asked'      => 1,
+			),
+			array(
+				'test_condition_name' => 'Exception => 印なし・故障を記録',
+				'callback'            => function () {
+					throw new RuntimeException( 'boom' );
+				},
+				'expected_marked'     => false,
+				'expected_asked'      => 1,
+				'expected_fault'      => true,
+			),
+			array(
+				'test_condition_name' => 'Error => 印なし・故障を記録',
+				'callback'            => function () {
+					throw new Error( 'boom' );
+				},
+				'expected_marked'     => false,
+				'expected_asked'      => 1,
+				'expected_fault'      => true,
+			),
+			array(
+				'test_condition_name' => '対象外のユーザー => true でも聞かない・印なし',
+				'user_id'             => 6,
+				'callback'            => $return( true ),
+				'expected_marked'     => false,
+				'expected_asked'      => 0,
+			),
+			array(
+				'test_condition_name' => '存在しないユーザー => 聞かない・印なし',
+				'user_id'             => 99,
+				'callback'            => $return( true ),
+				'expected_marked'     => false,
+				'expected_asked'      => 0,
+			),
+			array(
+				'test_condition_name' => 'コードの直後 => 聞かずに印あり',
+				'callback'            => $return( false ),
+				'mark_user_id'        => 5,
+				'expected_marked'     => true,
+				'expected_asked'      => 0,
+			),
+			array(
+				'test_condition_name' => '印付きセッションの中 => 聞かずに引き継ぐ',
+				'callback'            => $return( false ),
+				'cookie'              => 'marked',
+				'expected_marked'     => true,
+				'expected_asked'      => 0,
+			),
+			array(
+				'test_condition_name' => '印の無いセッションの中での外部ログイン => 聞く',
+				'callback'            => $return( true ),
+				'cookie'              => 'unmarked',
+				'expected_marked'     => true,
+				'expected_asked'      => 1,
+			),
+			array(
+				'test_condition_name' => 'wp-login.php の GET による作り直し（7.4-2-5） => true でも聞かない・印なし',
+				'callback'            => $return( true ),
+				'cookie'              => 'unmarked',
+				'reissue_user_id'     => 5,
+				'expected_marked'     => false,
+				'expected_asked'      => 0,
+			),
+		);
+
+		foreach ( $test_cases as $case ) {
+			$this->setUp();
+			$this->prepare_trusted_sign_in_users();
+			$name    = $case['test_condition_name'];
+			$user_id = isset( $case['user_id'] ) ? $case['user_id'] : 5;
+			$asked   = array();
+			$this->set_two_step_property( 'mark_user_id', isset( $case['mark_user_id'] ) ? $case['mark_user_id'] : 0 );
+			$this->set_two_step_property( 'reissue_user_id', isset( $case['reissue_user_id'] ) ? $case['reissue_user_id'] : 0 );
+			if ( isset( $case['cookie'] ) ) {
+				$GLOBALS['acgd_test_logged_in_cookie'] = array(
+					'username' => 'target',
+					'token'    => $case['cookie'],
+				);
+			}
+			if ( null !== $case['callback'] ) {
+				add_filter(
+					'acgd_two_step_trusted_sign_in',
+					function ( $trusted, $user ) use ( $case, &$asked ) {
+						$asked[] = array( $trusted, $user );
+						return call_user_func( $case['callback'] );
+					},
+					10,
+					2
+				);
+			}
+
+			$session = ACGD_Two_Step::filter_attach_session_information( array( 'other' => 'kept' ), $user_id );
+
+			$this->assertSame( $case['expected_marked'], ! empty( $session['acgd_two_step'] ), $name );
+			$this->assertSame( 'kept', $session['other'], $name . '（他の情報は残す）' );
+			$this->assertCount( $case['expected_asked'], $asked, $name . '（聞いた回数）' );
+			if ( $asked ) {
+				$this->assertSame( array( false, $GLOBALS['acgd_test_users'][ $user_id ] ), $asked[0], $name . '（引数）' );
+			}
+			$this->assertSame( ! empty( $case['expected_fault'] ), ACGD_Two_Step::has_fault(), $name . '（故障の記録）' );
+		}
+	}
+
+	/**
+	 * Tests ACGD_Two_Step::filter_attach_session_information() when the callback itself creates a session: the
+	 * inner one is neither asked about nor marked, and asking works again afterwards, also after an exception.
+	 * 処理の中でセッションが作られたときの ACGD_Two_Step::filter_attach_session_information() のテスト。
+	 * 内側のセッションについては聞かず印も付けない。その後は、例外の後でも、また聞ける。
+	 *
+	 * @return void
+	 */
+	public function test_filter_attach_session_information_reentrant() {
+		$this->prepare_trusted_sign_in_users();
+		$asked = 0;
+		$inner = null;
+		$throw = true;
+		add_filter(
+			'acgd_two_step_trusted_sign_in',
+			function () use ( &$asked, &$inner, &$throw ) {
+				++$asked;
+				$inner = ACGD_Two_Step::filter_attach_session_information( array(), 5 );
+				if ( $throw ) {
+					throw new RuntimeException( 'boom' );
+				}
+				return true;
+			},
+			10,
+			2
+		);
+
+		$this->assertSame( array(), ACGD_Two_Step::filter_attach_session_information( array(), 5 ), '例外 => 外側も印なし' );
+		$this->assertSame( array(), $inner, '例外の回の内側 => 印なし' );
+		$this->assertSame( 1, $asked, '内側では聞かない' );
+
+		$throw = false;
+		$this->assertArrayHasKey( 'acgd_two_step', ACGD_Two_Step::filter_attach_session_information( array(), 5 ), '例外の後の次のログイン => また聞いて印あり' );
+		$this->assertSame( array(), $inner, '内側 => 印なし' );
+		$this->assertSame( 2, $asked, '内側では聞かない（2回目）' );
+	}
+
+	/**
+	 * Tests ACGD_Two_Step::render_state_notices(): the line about trusted sign-ins appears only while code is registered (7.6).
+	 * ACGD_Two_Step::render_state_notices() のテスト。認めるログインの1行は、処理が登録されている間だけ出る（7.6）。
+	 *
+	 * @return void
+	 */
+	public function test_render_state_notices() {
+		$method = new ReflectionMethod( 'ACGD_Two_Step', 'render_state_notices' );
+		$method->setAccessible( true );
+
+		$test_cases = array(
+			array(
+				'test_condition_name' => '未登録 => 何も出ない',
+				'hook'                => null,
+				'expected_count'      => 0,
+			),
+			array(
+				'test_condition_name' => '別のフィルタだけ登録 => 何も出ない',
+				'hook'                => 'acgd_two_step_session_exempt',
+				'expected_count'      => 0,
+			),
+			array(
+				'test_condition_name' => '登録あり => 1行だけ出る',
+				'hook'                => 'acgd_two_step_trusted_sign_in',
+				'expected_count'      => 1,
+			),
+		);
+
+		foreach ( $test_cases as $case ) {
+			acgd_test_reset_hooks();
+			if ( null !== $case['hook'] ) {
+				add_filter( $case['hook'], 'strval' );
+			}
+			ob_start();
+			$method->invoke( null );
+			$html = ob_get_clean();
+
+			$this->assertSame( $case['expected_count'], substr_count( $html, 'lets some external sign-ins through' ), $case['test_condition_name'] );
+			$this->assertSame( 0 === $case['expected_count'], '' === trim( $html ), $case['test_condition_name'] . '（出力全体）' );
+			// Without it, the small "っ" of "入っています" starts a line on phones. / 無いと、スマホ幅で「入っています」の「っ」が行頭に来る。
+			$this->assertSame( $case['expected_count'], substr_count( $html, 'style="line-break:strict;"' ), $case['test_condition_name'] . '（行頭禁則）' );
+		}
+	}
+
+	/**
+	 * Prepares user 5 (a target through the editor role, with one marked and one unmarked session) and user 6 (not a target).
+	 * ユーザー5（editor の権限で対象。印付きと印無しのセッションを1つずつ持つ）と、ユーザー6（対象外）を用意する。
+	 *
+	 * @return void
+	 */
+	private function prepare_trusted_sign_in_users() {
+		acgd_test_set_option(
+			'acgd_two_step',
+			array(
+				'roles'      => array( 'editor' => 'email' ),
+				'trust_days' => 30,
+			)
+		);
+		$GLOBALS['acgd_test_users']    = array(
+			5 => new WP_User( 5, 'target', array( 'editor' ) ),
+			6 => new WP_User( 6, 'other', array( 'author' ) ),
+		);
+		$GLOBALS['acgd_test_sessions'] = array(
+			5 => array(
+				'marked'   => array( 'acgd_two_step' => 1 ),
+				'unmarked' => array( 'expiration' => 1 ),
+			),
+		);
 	}
 }

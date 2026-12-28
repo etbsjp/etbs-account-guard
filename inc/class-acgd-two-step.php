@@ -347,6 +347,26 @@ class ACGD_Two_Step {
 	private static $mark_user_id = 0;
 
 	/**
+	 * ID of the user whose unmarked session wp-login.php (GET) is about to recreate from the auth cookie alone
+	 * (7.4-2-5). Such a session is not a new sign-in, so the trusted sign-in filter is not asked (7.6).
+	 * wp-login.php（GET）が auth Cookie だけで印の無いセッションを作り直そうとしているユーザーの ID（7.4-2-5）。
+	 * 新しいログインではないので、認めるログインかをフィルタに聞かない（7.6）。
+	 *
+	 * @var int
+	 */
+	private static $reissue_user_id = 0;
+
+	/**
+	 * Whether the trusted sign-in filter is running now. A session created by its callback is neither asked about
+	 * nor marked by it, so a callback that signs someone in cannot recurse (7.6).
+	 * 認めるログインかを聞くフィルタの実行中か。その処理の中で作られたセッションについては聞かず、それを理由に
+	 * 印も付けない。処理の中でログインさせても再帰しない（7.6）。
+	 *
+	 * @var bool
+	 */
+	private static $asking_trusted = false;
+
+	/**
 	 * Validation error of the user edit screen section, for user_profile_update_errors in the same request.
 	 * ユーザー編集画面の区画の検証エラー。同じリクエストの user_profile_update_errors で使う。
 	 *
@@ -1693,6 +1713,7 @@ class ACGD_Two_Step {
 			// 開くと本体が wp_signon( array() ) を呼び、wp_authenticate_cookie() がこの WP_User を返す。
 			// 「パスワードが空なら通す」にはしない。
 			if ( '' === (string) $username && '' === (string) $password && self::valid_auth_cookie_user_id() === (int) $user->ID ) {
+				self::$reissue_user_id = (int) $user->ID; // Its session has no mark (2-4 above). / そのセッションに印は無い（上の 2-4）。
 				return $user;
 			}
 
@@ -2971,6 +2992,9 @@ class ACGD_Two_Step {
 	 * 未確定のことがある）。Cookie は読むだけで検証しない：本人がパスワードを変えた直後は古い Cookie は
 	 * 検証に通らないが、引き継ぐべきはまさにそのセッション（とその乱数のトークン）だから。
 	 *
+	 * Otherwise the site's own code may trust this sign-in (is_trusted_sign_in()).
+	 * どちらでもなければ、サイト側のコードがこのログインを認めるかを聞く（is_trusted_sign_in()）。
+	 *
 	 * @param array $session Session information. / セッションの情報。
 	 * @param int   $user_id User ID. / ユーザー ID。
 	 * @return array Session information. / セッションの情報。
@@ -2978,7 +3002,7 @@ class ACGD_Two_Step {
 	public static function filter_attach_session_information( $session, $user_id ) {
 		$session = is_array( $session ) ? $session : array();
 		try {
-			if ( self::$mark_user_id === (int) $user_id || self::request_has_marked_session( (int) $user_id, false ) ) {
+			if ( self::$mark_user_id === (int) $user_id || self::request_has_marked_session( (int) $user_id, false ) || self::is_trusted_sign_in( (int) $user_id ) ) {
 				$session[ self::SESSION_MARK ] = time();
 			}
 		} catch ( Throwable $e ) {
@@ -2987,6 +3011,57 @@ class ACGD_Two_Step {
 		}
 
 		return $session;
+	}
+
+	/**
+	 * Asks the site's own code whether the sign-in creating this session may go without a code (7.6). Asked only
+	 * for a user who needs a code while the feature is running: a mark given to anyone else would let that session
+	 * skip the code when the user becomes a target later. An exception goes to the caller, which adds no mark.
+	 * このセッションを作るログインをコードなしで通してよいかを、サイト側のコードに聞く（7.6）。聞くのは、機能が
+	 * 動いていて、確認コードが必要な人のときだけ。それ以外の人に印を付けると、後で対象者になったときに、その
+	 * セッションがコードなしで残ってしまう。例外は呼び出し元へ投げ、呼び出し元は印を付けない。
+	 *
+	 * @param int $user_id User ID. / ユーザー ID。
+	 * @return bool Whether trusted. / 認めるか。
+	 */
+	private static function is_trusted_sign_in( $user_id ) {
+		// Nothing registered: no extra work at all. / 何も登録されていない：余分な処理を一切しない。
+		if ( ! has_filter( 'acgd_two_step_trusted_sign_in' ) ) {
+			return false;
+		}
+		if ( self::$asking_trusted || self::$reissue_user_id === $user_id || self::is_switch_disabled() ) {
+			return false;
+		}
+		$user = get_userdata( $user_id );
+		if ( ! $user || ! self::is_target( $user ) ) {
+			return false;
+		}
+
+		self::$asking_trusted = true;
+		try {
+			/**
+			 * Filters whether the sign-in that is creating a session right now counts as two-step verified (7.6).
+			 * Default false. For sign-ins of other plugins that call wp_set_auth_cookie() themselves. Return true
+			 * only when your code knows that this very request came through the route you trust. The user alone
+			 * does not tell the route: returning true for a user trusts every route that creates a session for
+			 * that user (magic links, user switching and so on).
+			 * いまセッションを作ろうとしているログインを、2段階認証済みとして扱うかを絞り込む（7.6）。既定は false。
+			 * 自分で wp_set_auth_cookie() を呼ぶ、他のプラグインのログイン手段のためのもの。true を返すのは、この
+			 * リクエストが認めた経路を通ったと分かるときだけにする。ユーザーだけでは経路は分からない：ユーザーだけを
+			 * 見て true を返すと、その人のセッションを作るすべての経路（マジックリンク・ユーザーの切り替えなど）を
+			 * 認めることになる。
+			 *
+			 * @param bool    $trusted Whether to trust this sign-in. Only true itself counts. / このログインを認めるか。true そのものだけを採る。
+			 * @param WP_User $user    User signing in. / ログインするユーザー。
+			 */
+			$trusted = apply_filters( 'acgd_two_step_trusted_sign_in', false, $user );
+		} finally {
+			self::$asking_trusted = false;
+		}
+
+		// Strict: a WP_Error, a non-empty array or 'no' returned by mistake is truthy and must not skip the code.
+		// 厳密に比べる：誤って返された WP_Error・空でない配列・'no' は真とみなされうるが、コードを省かせない。
+		return true === $trusted;
 	}
 
 	/**
@@ -4474,7 +4549,8 @@ ACGD_JS;
 	}
 
 	/**
-	 * Prints the fault and switch warnings (7.11). / 故障とスイッチの警告を出す（7.11）。
+	 * Prints the fault and switch warnings (7.11), and says so when code that trusts sign-ins is registered (7.6).
+	 * 故障とスイッチの警告を出す（7.11）。ログインを認めるコードが登録されていれば、それも知らせる（7.6）。
 	 *
 	 * @return void
 	 */
@@ -4497,6 +4573,14 @@ ACGD_JS;
 		if ( self::is_switch_disabled() ) {
 			?>
 			<div class="notice notice-warning inline"><p><?php echo wp_kses( sprintf( /* translators: %s: PHP constant, ACGD_DISABLE_TWO_STEP */ esc_html__( 'The emergency switch (%s in wp-config.php) is turned on, so two-step verification is stopped.', 'etbs-account-guard' ), '<code>ACGD_DISABLE_TWO_STEP</code>' ), array( 'code' => array() ) ); ?></p></div>
+			<?php
+		}
+		// Only whether code is registered can be told, not which routes it trusts (7.6). / 分かるのは登録の有無だけで、どの経路を認めるかは分からない（7.6）。
+		if ( has_filter( 'acgd_two_step_trusted_sign_in' ) ) {
+			// line-break: strict keeps the small kana "っ" from starting a line in Japanese on phones (it broke "入／っています").
+			// line-break: strict で、日本語の小書きの「っ」が行頭に来ないようにする（スマホ幅で「入／っています」と改行されていた）。
+			?>
+			<div class="notice notice-info inline" style="line-break:strict;"><p><?php esc_html_e( 'This site has code that lets some external sign-ins through without a verification code.', 'etbs-account-guard' ); ?></p></div>
 			<?php
 		}
 	}

@@ -346,16 +346,21 @@ if ( ! function_exists( 'remove_filter' ) ) {
 
 if ( ! function_exists( 'has_filter' ) ) {
 	/**
-	 * Minimal stub of has_filter() with a callback: returns its priority, or false when it is not registered.
-	 * コールバックを渡したときの has_filter() の最小スタブ。登録されていれば優先度、無ければ false を返す。
+	 * Minimal stub of has_filter(). With a callback: its priority, or false when it is not registered. Without
+	 * one: whether anything is registered, like core.
+	 * has_filter() の最小スタブ。コールバックを渡したときは、登録されていれば優先度、無ければ false を返す。
+	 * 渡さなければ、本体と同じく、何か登録されているかを返す。
 	 *
-	 * @param string   $hook_name Hook name. / フック名。
-	 * @param callable $callback  Callback. / コールバック。
-	 * @return int|false
+	 * @param string         $hook_name Hook name. / フック名。
+	 * @param callable|false $callback  Callback. / コールバック。
+	 * @return int|bool
 	 */
-	function has_filter( $hook_name, $callback ) {
+	function has_filter( $hook_name, $callback = false ) {
 		if ( empty( $GLOBALS['acgd_test_filters'][ $hook_name ] ) ) {
 			return false;
+		}
+		if ( false === $callback ) {
+			return array() !== array_filter( $GLOBALS['acgd_test_filters'][ $hook_name ] );
 		}
 		foreach ( $GLOBALS['acgd_test_filters'][ $hook_name ] as $priority => $callbacks ) {
 			if ( in_array( $callback, $callbacks, true ) ) {
@@ -363,6 +368,209 @@ if ( ! function_exists( 'has_filter' ) ) {
 			}
 		}
 		return false;
+	}
+}
+
+if ( ! function_exists( 'apply_filters' ) ) {
+	/**
+	 * Minimal stub of apply_filters(): runs the callbacks recorded by the add_filter() stub in priority order.
+	 * apply_filters() の最小スタブ。add_filter() のスタブが記録したコールバックを優先度の順に実行する。
+	 *
+	 * @param string $hook_name Hook name. / フック名。
+	 * @param mixed  $value     Value to filter. / 絞り込む値。
+	 * @param mixed  ...$args   Additional arguments. / 追加の引数。
+	 * @return mixed
+	 */
+	function apply_filters( $hook_name, $value, ...$args ) {
+		$priorities = isset( $GLOBALS['acgd_test_filters'][ $hook_name ] ) ? $GLOBALS['acgd_test_filters'][ $hook_name ] : array();
+		ksort( $priorities );
+		foreach ( $priorities as $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				$value = call_user_func( $callback, $value, ...$args );
+			}
+		}
+		return $value;
+	}
+}
+
+if ( ! function_exists( 'add_option' ) ) {
+	/**
+	 * Minimal stub of add_option(): like core, does nothing when the option exists.
+	 * add_option() の最小スタブ。本体と同じく、オプションが既にあれば何もしない。
+	 *
+	 * @param string    $name       Option name. / オプション名。
+	 * @param mixed     $value      Value. / 値。
+	 * @param string    $deprecated Ignored. / 使わない。
+	 * @param bool|null $autoload   Ignored. / 使わない。
+	 * @return bool Whether it was added. / 追加したか。
+	 */
+	function add_option( $name, $value = '', $deprecated = '', $autoload = null ) {
+		if ( isset( $GLOBALS['acgd_test_options'] ) && array_key_exists( $name, $GLOBALS['acgd_test_options'] ) ) {
+			return false;
+		}
+		$GLOBALS['acgd_test_options'][ $name ] = $value;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'esc_html_e' ) ) {
+	/**
+	 * Minimal stub of esc_html_e(): prints the escaped source text (no translation).
+	 * esc_html_e() の最小スタブ。原文をエスケープして出す（翻訳しない）。
+	 *
+	 * @param string $text   Text. / 文。
+	 * @param string $domain Text domain (ignored). / テキストドメイン（使わない）。
+	 * @return void
+	 */
+	function esc_html_e( $text, $domain = 'default' ) {
+		echo htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+	}
+}
+
+if ( ! class_exists( 'WP_User' ) ) {
+	/**
+	 * Minimal stub of WP_User: the ID, the login name and the roles. / WP_User の最小スタブ。ID・ログイン名・権限だけを持つ。
+	 */
+	class WP_User {
+
+		/**
+		 * User ID. / ユーザー ID。
+		 *
+		 * @var int
+		 */
+		public $ID = 0;
+
+		/**
+		 * Login name. / ログイン名。
+		 *
+		 * @var string
+		 */
+		public $user_login = '';
+
+		/**
+		 * Roles. / 権限。
+		 *
+		 * @var string[]
+		 */
+		public $roles = array();
+
+		/**
+		 * Constructor. / コンストラクター。
+		 *
+		 * @param int      $id    User ID. / ユーザー ID。
+		 * @param string   $login Login name. / ログイン名。
+		 * @param string[] $roles Roles. / 権限。
+		 */
+		public function __construct( $id = 0, $login = '', $roles = array() ) {
+			$this->ID         = (int) $id;
+			$this->user_login = $login;
+			$this->roles      = $roles;
+		}
+
+		/**
+		 * Tells whether the user exists. / ユーザーが存在するかを返す。
+		 *
+		 * @return bool
+		 */
+		public function exists() {
+			return $this->ID > 0;
+		}
+	}
+}
+
+/**
+ * Clears the users, sessions and the LOGGED_IN cookie of the stubs below. Call it from setUp() of tests that use them.
+ * 下のスタブが使うユーザー・セッション・LOGGED_IN Cookie を空にする。使うテストの setUp() から呼ぶ。
+ *
+ * @return void
+ */
+function acgd_test_reset_users() {
+	$GLOBALS['acgd_test_users']            = array();
+	$GLOBALS['acgd_test_sessions']         = array();
+	$GLOBALS['acgd_test_logged_in_cookie'] = false;
+}
+
+if ( ! function_exists( 'get_userdata' ) ) {
+	/**
+	 * Minimal stub of get_userdata(), backed by $GLOBALS['acgd_test_users'].
+	 * $GLOBALS['acgd_test_users'] を使う get_userdata() の最小スタブ。
+	 *
+	 * @param int $user_id User ID. / ユーザー ID。
+	 * @return WP_User|false
+	 */
+	function get_userdata( $user_id ) {
+		return isset( $GLOBALS['acgd_test_users'][ (int) $user_id ] ) ? $GLOBALS['acgd_test_users'][ (int) $user_id ] : false;
+	}
+}
+
+if ( ! function_exists( 'get_user_by' ) ) {
+	/**
+	 * Minimal stub of get_user_by( 'login', ... ), backed by $GLOBALS['acgd_test_users'].
+	 * $GLOBALS['acgd_test_users'] を使う get_user_by( 'login', ... ) の最小スタブ。
+	 *
+	 * @param string $field Only 'login'. / 'login' だけ。
+	 * @param string $value Login name. / ログイン名。
+	 * @return WP_User|false
+	 */
+	function get_user_by( $field, $value ) {
+		foreach ( $GLOBALS['acgd_test_users'] as $user ) {
+			if ( 'login' === $field && $value === $user->user_login ) {
+				return $user;
+			}
+		}
+		return false;
+	}
+}
+
+if ( ! function_exists( 'wp_parse_auth_cookie' ) ) {
+	/**
+	 * Minimal stub of wp_parse_auth_cookie(): returns $GLOBALS['acgd_test_logged_in_cookie'] (false for no cookie).
+	 * wp_parse_auth_cookie() の最小スタブ。$GLOBALS['acgd_test_logged_in_cookie'] を返す（Cookie 無しは false）。
+	 *
+	 * @param string $cookie Ignored. / 使わない。
+	 * @param string $scheme Ignored. / 使わない。
+	 * @return string[]|false
+	 */
+	function wp_parse_auth_cookie( $cookie = '', $scheme = '' ) {
+		return $GLOBALS['acgd_test_logged_in_cookie'];
+	}
+}
+
+if ( ! class_exists( 'WP_Session_Tokens' ) ) {
+	/**
+	 * Minimal stub of WP_Session_Tokens: reads $GLOBALS['acgd_test_sessions'][ user ID ][ token ].
+	 * WP_Session_Tokens の最小スタブ。$GLOBALS['acgd_test_sessions'][ ユーザー ID ][ トークン ] を読む。
+	 */
+	class WP_Session_Tokens {
+
+		/**
+		 * User ID. / ユーザー ID。
+		 *
+		 * @var int
+		 */
+		private $user_id;
+
+		/**
+		 * Returns the manager of a user. / ユーザーのマネージャーを返す。
+		 *
+		 * @param int $user_id User ID. / ユーザー ID。
+		 * @return WP_Session_Tokens
+		 */
+		public static function get_instance( $user_id ) {
+			$manager          = new self();
+			$manager->user_id = (int) $user_id;
+			return $manager;
+		}
+
+		/**
+		 * Returns a session. / セッションを返す。
+		 *
+		 * @param string $token Token. / トークン。
+		 * @return array|null
+		 */
+		public function get( $token ) {
+			return isset( $GLOBALS['acgd_test_sessions'][ $this->user_id ][ $token ] ) ? $GLOBALS['acgd_test_sessions'][ $this->user_id ][ $token ] : null;
+		}
 	}
 }
 
