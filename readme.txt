@@ -60,7 +60,7 @@ On the Two-Step Verification tab of Settings > ETBS Account Guard, you can requi
 * **Where it applies** – Any login form that goes through WordPress's `wp_signon()`, including WooCommerce My Account. No login cookie is issued before the code. Sign-ins that cannot show the code screen (XML-RPC with the ordinary password, AJAX sign-ins and similar; except from a trusted device, never for XML-RPC) get the same message as a wrong password, and the user is emailed (not for XML-RPC).
 * **Application passwords** keep working for the REST API and XML-RPC without a code (they can only be created while signed in). The settings tab and the user edit screen show how many each user has.
 * **Trusted devices** – A user can choose on the code screen to skip the code on that browser for 7 or 30 days (set on the tab, or turned off). Only the code is skipped: the password is needed every time. Changing the password revokes every trusted device of that user. See the FAQ for details.
-* **Sessions** – Sessions from before the feature was turned on, and sessions created by other plugins' sign-in methods, are signed out on their next request (see the FAQ).
+* **Sessions** – Sessions from before it was turned on, and by default those created by other plugins' sign-in methods, are signed out on their next request (see FAQ).
 * **Turning it on for yourself** requires confirming first that your own email address receives codes (see the FAQ). Turning it on for someone else requires a valid email address.
 * **Emails** are plain text, without links, in the user's own language, and the code is never in the subject. They are sent from your site's usual sender address.
 * **Denial log** – Wrong or expired codes, limits, refused sign-ins, failed emails and discarded sessions are added to the Denial Log tab.
@@ -95,7 +95,7 @@ Authenticator apps (TOTP), login attempt limits, CAPTCHA and firewalls are not i
 * The receive diagnosis checks this site from the server itself, so it cannot see server-level BASIC authentication that lets the server's own address through, or BASIC authentication set at a CDN or proxy in front of the site. In those setups the diagnosis succeeds although the two cannot be used together. After the diagnosis, check from another connection that the sign-in prompt appears only once before saving BASIC authentication mode.
 * Repeated attacks can push older entries, including IP restriction and BASIC authentication denials, out of the Denial Log (the latest 100 are kept).
 * Application passwords do not go through Two-Step Verification.
-* Users who need a code cannot use sign-in methods of other plugins (magic links, social login and so on).
+* By default, users who need a code cannot use other plugins' sign-in methods (magic links, social login; see FAQ).
 * Two-Step Verification is not available on multisite.
 * The save-time checks of Two-Step Verification (your own receive check, a valid email address for others) run only on the Two-Step Verification tab and the user edit screen. A role or email address changed elsewhere (bulk role changes on the Users screen, the REST API, WP-CLI, imports) is not checked, and a user who needs a code but has no working email address can then no longer sign in.
 * Two-Step Verification is not meant for roles with many users, such as the WooCommerce customer role: the save-time checks read every user of the chosen roles.
@@ -143,7 +143,29 @@ First click "Send a confirmation code" at the top of the tab (or in the Two-Step
 
 = Why were users signed out right after Two-Step Verification was turned on? =
 
-A session of a user who needs a code is kept only if it went through the code (or was created inside such a session). Sessions from before the feature was turned on, and sessions created by other plugins' sign-in methods, are signed out on their next request. The `acgd_two_step_session_exempt` filter can keep them.
+A session of a user who needs a code is kept only if it went through the code (or was created inside such a session). Sessions from before the feature was turned on, and sessions created by other plugins' sign-in methods, are signed out on their next request. The `acgd_two_step_session_exempt` filter can keep them. To let only certain external sign-ins through, see the next question.
+
+= Can users who need a code sign in through another plugin (single sign-on and so on)? =
+
+Not by default. If your site trusts a certain external sign-in as much as the code, code on your site can return `true` from the `acgd_two_step_trusted_sign_in` filter (`false` by default; the second argument is the `WP_User`). It is asked when a session is created for a user who needs a code, and that session then counts as verified until it ends.
+
+Return `true` only when this very request came through the route you trust. In this example for a must-use plugin, `my_sso_verified` stands for an action that your sign-in plugin runs after it has confirmed the user and right before it signs them in:
+
+`
+$my_sso_user_id = 0;
+add_action( 'my_sso_verified', function ( $user_id ) use ( &$my_sso_user_id ) {
+	$my_sso_user_id = (int) $user_id;
+} );
+add_filter( 'acgd_two_step_trusted_sign_in', function ( $trusted, $user ) use ( &$my_sso_user_id ) {
+	return $my_sso_user_id === $user->ID ? true : $trusted;
+}, 10, 2 );
+`
+
+**Do not decide by the user alone.** Returning `true` for a user, without checking the route, trusts everything that creates a session for that user: magic links, social login, user switching and any other plugin. Signing in with the password still asks for the code, and IP restriction and BASIC authentication still apply.
+
+Only `true` itself counts; with any other value, or an error in your code, the session is signed out on its next request. Removing the code does not end sessions that already count as verified. While code is registered for this filter, the Two-Step Verification tab says so, so register it on every request, as above.
+
+Unlike this filter, `acgd_two_step_session_exempt` is asked on every request and only knows the user, so it keeps every session of that user.
 
 = What does the Hardening tab do? =
 
@@ -172,6 +194,8 @@ When the server (or another plugin) asks for its own BASIC sign-in on the same a
 5. The Denial Log tab, listing denied sign-ins and requests with the date and time, user, IP address and where it happened.
 
 == Changelog ==
+
+* [ New Feature ] Added the `acgd_two_step_trusted_sign_in` filter, which lets code on your site accept certain external sign-ins without a verification code. Nothing changes unless code uses it.
 
 = 1.4.0 =
 * [ New Feature ] Added the Hardening tab, which turns off the random post address of WordPress 7.2 (`/random/`) by default. To use the address, uncheck it on the tab.
