@@ -310,10 +310,10 @@ wordpress.org へ提出できる形にする過程（issue #13）でダッシュ
   ルート階層で出せば管理画面・admin-ajax・REST すべてに最初から付く。realm はサイトごとに1つ。
 - BASIC モードのユーザーがログインしたら、資格情報が付いていなければ確認画面を経由させる（`redirect_to` は `wp_validate_redirect` で検証する）。
 - 資格情報が付いていない・違うアクセスは、**そのリクエストだけ未ログインとして扱い、セッションは消さない**。管理画面のときだけ確認画面へ送る。
+  キャンセルしたときの 401 の本文には、ログアウトの手段（nonce 付き）を置く。
   コメントの投稿にも同じ判定を掛ける（5.2）。
 - ★ **XML-RPC の普段のパスワードでのログインは、その利用者の BASIC の資格情報が付いていなければ拒否する**（誤ったパスワードと同じ共通のエラー。拒否の記録は `basic`）。XML-RPC には後から判定する機会が無いため、`wp_authenticate_user` で判定する。
   本体は XML-RPC で `determine_current_user` を呼ばないので、資格情報の照合は `get_matched_user()` がその場で行う。
-  キャンセルしたときの 401 の本文には、ログアウトの手段（nonce 付き）を置く。
 - ★ **サーバー側の BASIC 認証と重なったときの確認画面（issue #32）。** 確認画面（`acgd_basic`）と「確認」の往復（`acgd_basic_verify`）は、401 を返す直前（`send_challenge_response()` の先頭）で「そのリクエストがサーバー自身の認証を既に通った印」を見る（`ACGD_Basic_Auth::has_passed_server_auth()`）。
   サーバー側の認証が掛かった場所では PHP に届く資格情報は常にサーバー側のものだけなので、このプラグインの照合は毎回失敗し、401 を返してもブラウザが入力を求め続けるだけになるため。
   - 印は **`AUTH_TYPE` が `Basic` か `Digest`（大文字小文字を区別しない・前後の空白は落とす）かつ `REMOTE_USER` が空でない**こと。`REMOTE_USER` だけを条件にしないのは、Cookie 型のシングルサインオンなど `Authorization` ヘッダーを使わずに `REMOTE_USER` を埋める仕組みで誤って止めないため。`REDIRECT_REMOTE_USER` / `REDIRECT_AUTH_TYPE` は見ない（実測でどの方式でも出なかった）。
