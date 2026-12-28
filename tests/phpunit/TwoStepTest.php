@@ -1694,6 +1694,8 @@ class TwoStepTest extends TestCase {
 
 			$this->assertSame( $case['expected_count'], substr_count( $html, 'lets some external sign-ins through' ), $case['test_condition_name'] );
 			$this->assertSame( 0 === $case['expected_count'], '' === trim( $html ), $case['test_condition_name'] . '（出力全体）' );
+			// Without it, the small "っ" of "入っています" starts a line on phones. / 無いと、スマホ幅で「入っています」の「っ」が行頭に来る。
+			$this->assertSame( $case['expected_count'], substr_count( $html, 'style="line-break:strict;"' ), $case['test_condition_name'] . '（行頭禁則）' );
 		}
 	}
 

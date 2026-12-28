@@ -4577,8 +4577,10 @@ ACGD_JS;
 		}
 		// Only whether code is registered can be told, not which routes it trusts (7.6). / 分かるのは登録の有無だけで、どの経路を認めるかは分からない（7.6）。
 		if ( has_filter( 'acgd_two_step_trusted_sign_in' ) ) {
+			// line-break: strict keeps the small kana "っ" from starting a line in Japanese on phones (it broke "入／っています").
+			// line-break: strict で、日本語の小書きの「っ」が行頭に来ないようにする（スマホ幅で「入／っています」と改行されていた）。
 			?>
-			<div class="notice notice-info inline"><p><?php esc_html_e( 'This site has code that lets some external sign-ins through without a verification code.', 'etbs-account-guard' ); ?></p></div>
+			<div class="notice notice-info inline" style="line-break:strict;"><p><?php esc_html_e( 'This site has code that lets some external sign-ins through without a verification code.', 'etbs-account-guard' ); ?></p></div>
 			<?php
 		}
 	}
