@@ -23,12 +23,14 @@ class AdminScreenTest extends TestCase {
 	 */
 	public function requests() {
 		return array(
-			'dashboard'   => array( true, false, '/var/www/wp-admin/index.php', true ),
-			'plugin page' => array( true, false, '/var/www/wp-admin/admin.php', true ),
-			'options.php' => array( true, false, '/var/www/wp-admin/options.php', true ),
-			'admin-ajax'  => array( true, true, '/var/www/wp-admin/admin-ajax.php', false ),
-			'admin-post'  => array( true, false, '/var/www/wp-admin/admin-post.php', false ),
-			'front end'   => array( false, false, '/var/www/index.php', false ),
+			'dashboard'        => array( true, '/var/www/wp-admin/index.php', true ),
+			'plugin page'      => array( true, '/var/www/wp-admin/admin.php', true ),
+			'options.php'      => array( true, '/var/www/wp-admin/options.php', true ),
+			'async-upload'     => array( true, '/var/www/wp-admin/async-upload.php', true ),
+			'no script name'   => array( true, '', true ),
+			'admin-ajax'       => array( true, '/var/www/wp-admin/admin-ajax.php', false ),
+			'admin-post'       => array( true, '/var/www/wp-admin/admin-post.php', false ),
+			'front end'        => array( false, '/var/www/index.php', false ),
 		);
 	}
 
@@ -37,12 +39,11 @@ class AdminScreenTest extends TestCase {
 	 *
 	 * @dataProvider requests
 	 *
-	 * @param bool   $is_admin   is_admin().
-	 * @param bool   $doing_ajax wp_doing_ajax().
-	 * @param string $script     Script path. / スクリプトのパス。
-	 * @param bool   $expected   Expected result. / 期待する結果。
+	 * @param bool   $is_admin is_admin().
+	 * @param string $script   Script path. / スクリプトのパス。
+	 * @param bool   $expected Expected result. / 期待する結果。
 	 */
-	public function test_is_admin_screen( $is_admin, $doing_ajax, $script, $expected ) {
-		$this->assertSame( $expected, ACGD_Access_Restriction::is_admin_screen( $is_admin, $doing_ajax, $script ) );
+	public function test_is_admin_screen( $is_admin, $script, $expected ) {
+		$this->assertSame( $expected, ACGD_Access_Restriction::is_admin_screen( $is_admin, $script ) );
 	}
 }
