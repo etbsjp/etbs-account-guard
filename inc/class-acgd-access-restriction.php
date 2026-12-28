@@ -1510,7 +1510,9 @@ class ACGD_Access_Restriction {
 	 * @return bool Whether it is. / そうか。
 	 */
 	public static function is_comment_post_script( $script_filename ) {
-		return 'wp-comments-post.php' === basename( $script_filename );
+		// Lower-cased: a case-insensitive file system also runs the file under other capitalizations.
+		// 小文字にそろえる：大文字小文字を区別しないファイルシステムでは、別の綴りでも同じファイルが動く。
+		return 'wp-comments-post.php' === strtolower( basename( $script_filename ) );
 	}
 
 	/**

@@ -54,6 +54,7 @@ class AdminScreenTest extends TestCase {
 	 */
 	public function test_is_comment_post_script() {
 		$this->assertTrue( ACGD_Access_Restriction::is_comment_post_script( '/var/www/wp-comments-post.php' ) );
+		$this->assertTrue( ACGD_Access_Restriction::is_comment_post_script( '/var/www/WP-COMMENTS-POST.PHP' ) );
 		$this->assertFalse( ACGD_Access_Restriction::is_comment_post_script( '/var/www/index.php' ) );
 		$this->assertFalse( ACGD_Access_Restriction::is_comment_post_script( '' ) );
 	}
