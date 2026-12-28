@@ -1409,6 +1409,55 @@ class ACGD_Access_Restriction {
 		wp_set_current_user( 0 );
 	}
 
+	/**
+	 * Tells whether a request is an admin screen: in wp-admin, and neither admin-ajax.php nor admin-post.php. Pure.
+	 * リクエストが管理画面の画面表示か（wp-admin 内で、admin-ajax.php でも admin-post.php でもない）を返す。
+	 *
+	 * @param bool   $is_admin        Result of is_admin(). / is_admin() の結果。
+	 * @param bool   $doing_ajax      Result of wp_doing_ajax(). / wp_doing_ajax() の結果。
+	 * @param string $script_filename Path of the running script. / 実行中のスクリプトのパス。
+	 * @return bool Whether it is an admin screen. / 管理画面の画面表示か。
+	 */
+	public static function is_admin_screen( $is_admin, $doing_ajax, $script_filename ) {
+		return $is_admin && ! $doing_ajax && 'admin-post.php' !== basename( $script_filename );
+	}
+
+	/**
+	 * Tells whether the current request is an admin screen (is_admin_screen()). / いまのリクエストが管理画面の画面表示かを返す。
+	 *
+	 * @return bool Whether it is. / 画面表示か。
+	 */
+	private static function is_admin_screen_request() {
+		// SCRIPT_FILENAME, not SCRIPT_NAME: it names the file that really runs, whatever follows it in the URL.
+		// SCRIPT_NAME ではなく SCRIPT_FILENAME：URL の後ろに何が付いても、実際に動いているファイルを指す。
+		$script = isset( $_SERVER['SCRIPT_FILENAME'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_FILENAME'] ) ) : '';
+
+		return self::is_admin_screen( is_admin(), wp_doing_ajax(), $script );
+	}
+
+	/**
+	 * After the session has been discarded, moves an admin screen request to the login screen and exits. Does
+	 * nothing for any other request (docs/spec.md 5.2).
+	 * セッションを破棄した後、管理画面の画面表示ならログイン画面へ移して終了する。それ以外のリクエストでは
+	 * 何もしない（docs/spec.md 5.2）。
+	 *
+	 * @return void
+	 */
+	public static function leave_admin_screen() {
+		if ( ! self::is_admin_screen_request() ) {
+			return;
+		}
+
+		// Stop here: an admin screen is built for the user who was signed in when the request started.
+		// ここで止める：管理画面は、リクエスト開始時点のログインを前提に組み立てられる。
+		$current  = ( is_ssl() ? 'https://' : 'http://' );
+		$current .= isset( $_SERVER['HTTP_HOST'] ) ? wp_unslash( $_SERVER['HTTP_HOST'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- esc_url_raw() below; sanitize_text_field() would drop percent-encoded characters.
+		$current .= isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Same as above.
+
+		wp_safe_redirect( wp_login_url( esc_url_raw( $current ), true ) );
+		exit;
+	}
+
 	/*-------------------------------------------*/
 	/* Hooks / フック
 	/*-------------------------------------------*/
@@ -1581,7 +1630,8 @@ class ACGD_Access_Restriction {
 	 * （docs/spec.md 5.2・5.3）。admin_init と template_redirect に掛ける。この2つがフロント・管理画面・
 	 * admin-ajax.php・admin-post.php をなぜ覆うかは init() を参照。
 	 *
-	 * An IP denial discards the whole session, exactly as before (docs/spec.md 5.2), and stops here: once
+	 * An IP denial discards the whole session (docs/spec.md 5.2), leaves an admin screen for the login screen
+	 * (leave_admin_screen()), and stops here: once
 	 * anonymous, there is nothing left of "this user's BASIC requirement" to check. A BASIC denial keeps the
 	 * session and, only when this is a plain navigation to an admin screen — not admin-ajax.php (excluded by
 	 * wp_doing_ajax()) and not admin-post.php (excluded by name: is_admin() and wp_doing_ajax() alone do not
@@ -1589,7 +1639,8 @@ class ACGD_Access_Restriction {
 	 * to the confirmation screen instead of quietly rendering the page as anonymous (docs/spec.md 5.3,
 	 * "管理画面のときだけ確認画面へ送る"). Both excluded endpoints are driven by a script (an XHR call, a form
 	 * POST expecting its own redirect), not a person free to interact with a browser's native BASIC dialog.
-	 * IP の拒否は今までどおりセッションごと破棄し（docs/spec.md 5.2）、ここで終える：未ログインになった時点で、
+	 * IP の拒否はセッションごと破棄し（docs/spec.md 5.2）、管理画面の画面表示ならログイン画面へ移して
+	 * （leave_admin_screen()）、ここで終える：未ログインになった時点で、
 	 * もう「このユーザーの BASIC 要件」として確かめるものが無いため。BASIC の拒否はセッションを残し、
 	 * 素の管理画面ナビゲーションのとき——admin-ajax.php は wp_doing_ajax() で除外、admin-post.php は
 	 * 名前で除外（DOING_AJAX がこちらでも定義されないため、is_admin() と wp_doing_ajax() だけでは
@@ -1624,6 +1675,7 @@ class ACGD_Access_Restriction {
 			if ( in_array( self::MODE_IP, $modes, true ) && ! self::is_ip_allowed_for_user( $user->ID, $remote ) ) {
 				self::log_denial( $user->ID, $remote, 'session' );
 				self::destroy_current_session_and_continue();
+				self::leave_admin_screen();
 				return;
 			}
 
@@ -1654,8 +1706,7 @@ class ACGD_Access_Restriction {
 
 				// See the method docblock for why admin-ajax.php and admin-post.php are excluded.
 				// admin-ajax.php・admin-post.php を除く理由はメソッドの docblock を参照。
-				$script = isset( $_SERVER['SCRIPT_NAME'] ) ? basename( sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_NAME'] ) ) ) : '';
-				if ( is_admin() && ! wp_doing_ajax() && 'admin-post.php' !== $script ) {
+				if ( self::is_admin_screen_request() ) {
 					ACGD_Basic_Auth::redirect_to_challenge();
 					// redirect_to_challenge() always exits; nothing after this line runs.
 				}

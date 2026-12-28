@@ -3132,10 +3132,10 @@ class ACGD_Two_Step {
 	/**
 	 * Discards the current session of a target whose session has no mark, and goes on as an anonymous visitor
 	 * (7.6; the same handling as Access Restriction's later accesses, 5.2). Hooked to admin_init and
-	 * template_redirect, where Access Restriction judges. Application passwords create no session and are left
+	 * template_redirect, where Access Restriction judges. An admin screen is left for the login screen instead. Application passwords create no session and are left
 	 * alone. / 印の無いセッションの対象者について、そのセッションだけを破棄し、未ログインとして続ける
 	 * （7.6。アクセス制限のログイン後の扱い 5.2 と同じ）。アクセス制限の判定と同じ admin_init・template_redirect に
-	 * 掛ける。アプリケーションパスワードはセッションを作らないので触らない。
+	 * 掛ける。アプリケーションパスワードはセッションを作らないので触らない。管理画面の画面表示は続けずにログイン画面へ移す。
 	 *
 	 * @return void
 	 */
@@ -3214,6 +3214,7 @@ class ACGD_Two_Step {
 
 		ACGD_Access_Restriction::log_denial( $user_id, ACGD_Access_Restriction::get_remote_addr(), 'two_step_session' );
 		ACGD_Access_Restriction::destroy_current_session_and_continue();
+		ACGD_Access_Restriction::leave_admin_screen();
 	}
 
 	/*-------------------------------------------*/

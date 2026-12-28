@@ -196,6 +196,7 @@ When the server (or another plugin) asks for its own BASIC sign-in on the same a
 == Changelog ==
 
 * [ New Feature ] Added the `acgd_two_step_trusted_sign_in` filter, which lets code on your site accept certain external sign-ins without a verification code. Nothing changes unless code uses it.
+* [ Bug Fix ] When a session is signed out on an admin screen, the browser is now sent to the login screen.
 
 = 1.4.0 =
 * [ New Feature ] Added the Hardening tab, which turns off the random post address of WordPress 7.2 (`/random/`) by default. To use the address, uncheck it on the tab.
