@@ -3133,11 +3133,12 @@ class ACGD_Two_Step {
 	/**
 	 * Discards the current session of a target whose session has no mark, and goes on as an anonymous visitor
 	 * (7.6; the same handling as Access Restriction's later accesses, 5.2). An admin screen is left for the
-	 * login screen instead. Hooked to admin_init and template_redirect. Application passwords create no session
+	 * login screen instead. Hooked to admin_init and template_redirect, and run before the main query by
+	 * check_session_before_query(). Application passwords create no session
 	 * and are left alone.
 	 * 印の無いセッションの対象者について、そのセッションだけを破棄し、未ログインとして続ける（7.6。
 	 * アクセス制限のログイン後の扱い 5.2 と同じ）。管理画面の画面表示は続けずにログイン画面へ移す。
-	 * admin_init・template_redirect に掛ける。アプリケーションパスワードはセッションを作らないので触らない。
+	 * admin_init・template_redirect に掛け、メインクエリより前は check_session_before_query() から呼ぶ。アプリケーションパスワードはセッションを作らないので触らない。
 	 *
 	 * @return void
 	 */
@@ -3152,7 +3153,9 @@ class ACGD_Two_Step {
 	 */
 	public static function check_session_before_query() {
 		if ( ! is_admin() ) {
+			$user_id = get_current_user_id();
 			self::enforce_session_mark();
+			ACGD_Access_Restriction::send_nocache_if_signed_out( $user_id );
 		}
 	}
 

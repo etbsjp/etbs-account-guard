@@ -1413,17 +1413,20 @@ class ACGD_Access_Restriction {
 	}
 
 	/**
-	 * Tells whether a request is an admin screen: in wp-admin, and the running file is neither admin-ajax.php
-	 * nor admin-post.php. Pure.
-	 * リクエストが管理画面の画面表示か（wp-admin 内で、実行中のファイルが admin-ajax.php でも admin-post.php
-	 * でもない）を返す。
+	 * Tells whether a request is an admin screen: in wp-admin, not run by WP-CLI, and the running file is
+	 * neither admin-ajax.php nor admin-post.php. Pure.
+	 * リクエストが管理画面の画面表示か（wp-admin 内で、WP-CLI の実行ではなく、実行中のファイルが admin-ajax.php でも
+	 * admin-post.php でもない）を返す。
 	 *
 	 * @param bool   $is_admin        Result of is_admin(). / is_admin() の結果。
 	 * @param string $script_filename Path of the running script. / 実行中のスクリプトのパス。
+	 * @param bool   $is_cli          Whether WP-CLI is running. / WP-CLI の実行か。
 	 * @return bool Whether it is an admin screen. / 管理画面の画面表示か。
 	 */
-	public static function is_admin_screen( $is_admin, $script_filename ) {
-		return $is_admin && ! in_array( basename( $script_filename ), array( 'admin-ajax.php', 'admin-post.php' ), true );
+	public static function is_admin_screen( $is_admin, $script_filename, $is_cli ) {
+		// WP-CLI's admin context has no browser to send away; stopping there would skip the command silently.
+		// WP-CLI の管理画面コンテキストには移す先のブラウザが無い。そこで止めると、コマンドが黙って実行されない。
+		return $is_admin && ! $is_cli && ! in_array( basename( $script_filename ), array( 'admin-ajax.php', 'admin-post.php' ), true );
 	}
 
 	/**
@@ -1436,7 +1439,7 @@ class ACGD_Access_Restriction {
 		// wp_doing_ajax() や SCRIPT_NAME ではなく実行中のファイルで判定する：どちらも描画するファイルを示さない。
 		$script = isset( $_SERVER['SCRIPT_FILENAME'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_FILENAME'] ) ) : '';
 
-		return self::is_admin_screen( is_admin(), $script );
+		return self::is_admin_screen( is_admin(), $script, defined( 'WP_CLI' ) && WP_CLI );
 	}
 
 	/**
@@ -1476,7 +1479,24 @@ class ACGD_Access_Restriction {
 		// wp-admin also calls wp() (the post list, for example); admin_init has already judged it there.
 		// 管理画面も wp() を呼ぶ（投稿一覧など）。そこは admin_init で判定済み。
 		if ( ! is_admin() ) {
+			$user_id = get_current_user_id();
 			self::check_access_on_request();
+			self::send_nocache_if_signed_out( $user_id );
+		}
+	}
+
+	/**
+	 * Keeps the response out of caches when a check before the main query has just made the request anonymous:
+	 * core decides its own no-cache headers later, from the user it sees then.
+	 * メインクエリ前の判定でリクエストが未ログインになったとき、応答をキャッシュさせない：本体はこの後で、
+	 * その時点のユーザーを見てキャッシュ禁止ヘッダーを決めるため。
+	 *
+	 * @param int $user_id_before Current user ID before the check. / 判定前の現在のユーザー ID。
+	 * @return void
+	 */
+	public static function send_nocache_if_signed_out( $user_id_before ) {
+		if ( $user_id_before && ! get_current_user_id() && ! headers_sent() ) {
+			nocache_headers();
 		}
 	}
 
@@ -1646,10 +1666,10 @@ class ACGD_Access_Restriction {
 
 	/**
 	 * Judges IP restriction and BASIC authentication on every access after login, outside the REST API
-	 * (docs/spec.md 5.2, 5.3). Hooked to admin_init and template_redirect; see init() for why those two cover
-	 * the front end, admin screens, admin-ajax.php and admin-post.php.
+	 * (docs/spec.md 5.2, 5.3). Hooked to admin_init and template_redirect, and run before the main query by
+	 * check_access_before_query(); see init() for why these cover the front end, admin screens, admin-ajax.php and admin-post.php.
 	 * ログイン後の毎回のアクセスで、REST API 以外を対象に IP 制限と BASIC 認証を判定する
-	 * （docs/spec.md 5.2・5.3）。admin_init と template_redirect に掛ける。この2つがフロント・管理画面・
+	 * （docs/spec.md 5.2・5.3）。admin_init と template_redirect に掛け、メインクエリより前は check_access_before_query() から呼ぶ。これらがフロント・管理画面・
 	 * admin-ajax.php・admin-post.php をなぜ覆うかは init() を参照。
 	 *
 	 * An IP denial discards the whole session (docs/spec.md 5.2), leaves an admin screen for the login screen
