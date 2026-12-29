@@ -4,7 +4,7 @@ Donate link:       https://etbs.jp/product/donate/
 Tags:              security, login, username, user enumeration, rest api
 Requires PHP:      7.3
 Tested up to:      7.2
-Stable tag:        1.4.0
+Stable tag:        1.5.0
 License:           GPL-2.0-or-later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -199,6 +199,7 @@ When the server (or another plugin) asks for its own BASIC sign-in on the same a
 
 == Changelog ==
 
+= 1.5.0 =
 * [ New Feature ] Added the `acgd_two_step_trusted_sign_in` filter, which lets code on your site accept certain external sign-ins without a verification code. Nothing changes unless code uses it.
 * [ Bug Fix ] When a session is signed out on an admin screen, the browser is now sent to the login screen.
 * [ Bug Fix ] On public pages, the session and BASIC authentication checks now run before the page content is loaded.
