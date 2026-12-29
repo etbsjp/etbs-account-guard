@@ -226,18 +226,24 @@ class ACGD_Access_Restriction {
 		/*
 		 * Every access after login: admin_init covers wp-admin screens and, because both admin-ajax.php and
 		 * admin-post.php load wp-admin/includes/admin.php before dispatching, wp_ajax_* and admin_post_*
-		 * actions as well (a check limited to is_admin() would miss those two). template_redirect covers the front
-		 * end. The REST API never reaches either hook (it exits from parse_request before template_redirect,
+		 * actions as well (a check limited to is_admin() would miss those two). parse_request and template_redirect
+		 * cover the front end. The REST API never reaches either hook (it exits from parse_request before template_redirect,
 		 * and has its own bootstrap), which is why it has its own filter above.
 		 *
 		 * ログイン後の毎回のアクセス：admin_init は管理画面の画面に加え、admin-ajax.php と admin-post.php が
 		 * どちらもディスパッチの前に wp-admin/includes/admin.php を読み込むため、wp_ajax_* / admin_post_*
-		 * のアクションにも掛かる（is_admin() だけで絞ると、その2つを取りこぼす）。template_redirect はフロントを
-		 * 担う。REST API はどちらにも来ない（parse_request の時点で抜け、テンプレートより前に終わる）ため、
+		 * のアクションにも掛かる（is_admin() だけで絞ると、その2つを取りこぼす）。parse_request と
+		 * template_redirect はフロントを担う。REST API はどちらにも来ない（parse_request の時点で抜け、テンプレートより前に終わる）ため、
 		 * 上の専用のフィルタで別に扱っている。
 		 */
 		add_action( 'admin_init', array( __CLASS__, 'check_access_on_request' ), self::ADMIN_INIT_PRIORITY );
+		// Before the main query, so it runs as the judged user; priority 20 is after the REST API has left at 10.
+		// メインクエリを判定後のユーザーで実行させる。優先度 20 は、REST API が 10 で抜けた後。
+		add_action( 'parse_request', array( __CLASS__, 'check_access_before_query' ), 20 );
 		add_action( 'template_redirect', array( __CLASS__, 'check_access_on_request' ) );
+		// wp-comments-post.php reaches none of the hooks above. Priority 0: before other init handlers act as the user.
+		// wp-comments-post.php は上のフックをどれも通らない。優先度 0：他の init の処理が本人として動く前に。
+		add_action( 'init', array( __CLASS__, 'check_access_on_comment_post' ), 0 );
 	}
 
 	/*-------------------------------------------*/
@@ -1409,6 +1415,126 @@ class ACGD_Access_Restriction {
 		wp_set_current_user( 0 );
 	}
 
+	/**
+	 * Tells whether a request is an admin screen: in wp-admin, not run by WP-CLI, and the running file is
+	 * neither admin-ajax.php nor admin-post.php. Pure.
+	 * リクエストが管理画面の画面表示か（wp-admin 内で、WP-CLI の実行ではなく、実行中のファイルが admin-ajax.php でも
+	 * admin-post.php でもない）を返す。
+	 *
+	 * @param bool   $is_admin        Result of is_admin(). / is_admin() の結果。
+	 * @param string $script_filename Path of the running script. / 実行中のスクリプトのパス。
+	 * @param bool   $is_cli          Whether WP-CLI is running. / WP-CLI の実行か。
+	 * @return bool Whether it is an admin screen. / 管理画面の画面表示か。
+	 */
+	public static function is_admin_screen( $is_admin, $script_filename, $is_cli ) {
+		// WP-CLI's admin context has no browser to send away; stopping there would skip the command silently.
+		// WP-CLI の管理画面コンテキストには移す先のブラウザが無い。そこで止めると、コマンドが黙って実行されない。
+		return $is_admin && ! $is_cli && ! in_array( basename( $script_filename ), array( 'admin-ajax.php', 'admin-post.php' ), true );
+	}
+
+	/**
+	 * Tells whether the current request is an admin screen (is_admin_screen()). / いまのリクエストが管理画面の画面表示かを返す。
+	 *
+	 * @return bool Whether it is. / 画面表示か。
+	 */
+	private static function is_admin_screen_request() {
+		// The running file, not wp_doing_ajax() or SCRIPT_NAME: neither of those says which file renders.
+		// wp_doing_ajax() や SCRIPT_NAME ではなく実行中のファイルで判定する：どちらも描画するファイルを示さない。
+		$script = isset( $_SERVER['SCRIPT_FILENAME'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_FILENAME'] ) ) : '';
+
+		return self::is_admin_screen( is_admin(), $script, defined( 'WP_CLI' ) && WP_CLI );
+	}
+
+	/**
+	 * After the session has been discarded, moves an admin screen request to the login screen and exits. Does
+	 * nothing for any other request (docs/spec.md 5.2).
+	 * セッションを破棄した後、管理画面の画面表示ならログイン画面へ移して終了する。それ以外のリクエストでは
+	 * 何もしない（docs/spec.md 5.2）。
+	 *
+	 * @return void
+	 */
+	public static function leave_admin_screen() {
+		if ( ! self::is_admin_screen_request() ) {
+			return;
+		}
+
+		// Stop here: an admin screen is built for the user who was signed in when the request started.
+		// ここで止める：管理画面は、リクエスト開始時点のログインを前提に組み立てられる。
+		try {
+			$current  = ( is_ssl() ? 'https://' : 'http://' );
+			$current .= isset( $_SERVER['HTTP_HOST'] ) ? wp_unslash( $_SERVER['HTTP_HOST'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- esc_url_raw() below; sanitize_text_field() would drop percent-encoded characters.
+			$current .= isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Same as above.
+
+			wp_safe_redirect( wp_login_url( esc_url_raw( $current ), true ) );
+		} catch ( Throwable $e ) {
+			unset( $e ); // Another plugin's filter failed: still stop, without the redirect. / 他のプラグインのフィルタの失敗：転送できなくても止める。
+		}
+		exit;
+	}
+
+	/**
+	 * check_access_on_request() on the front end, before the main query runs (docs/spec.md 5.2).
+	 * メインクエリより前の、公開側の check_access_on_request()（docs/spec.md 5.2）。
+	 *
+	 * @return void
+	 */
+	public static function check_access_before_query() {
+		// wp-admin also calls wp() (the post list, for example); admin_init has already judged it there.
+		// 管理画面も wp() を呼ぶ（投稿一覧など）。そこは admin_init で判定済み。
+		if ( ! is_admin() ) {
+			$user_id = get_current_user_id();
+			self::check_access_on_request();
+			self::send_nocache_if_signed_out( $user_id );
+		}
+	}
+
+	/**
+	 * Keeps the response out of caches when a check before the main query has just made the request anonymous:
+	 * core decides its own no-cache headers later, from the user it sees then.
+	 * メインクエリ前の判定でリクエストが未ログインになったとき、応答をキャッシュさせない：本体はこの後で、
+	 * その時点のユーザーを見てキャッシュ禁止ヘッダーを決めるため。
+	 *
+	 * @param int $user_id_before Current user ID before the check. / 判定前の現在のユーザー ID。
+	 * @return void
+	 */
+	public static function send_nocache_if_signed_out( $user_id_before ) {
+		if ( $user_id_before && ! get_current_user_id() && ! headers_sent() ) {
+			nocache_headers();
+		}
+	}
+
+	/**
+	 * Tells whether the running file is wp-comments-post.php. Pure. / 実行中のファイルが wp-comments-post.php かを返す。
+	 *
+	 * @param string $script_filename Path of the running script. / 実行中のスクリプトのパス。
+	 * @return bool Whether it is. / そうか。
+	 */
+	public static function is_comment_post_script( $script_filename ) {
+		// Lower-cased: a case-insensitive file system also runs the file under other capitalizations.
+		// 小文字にそろえる：大文字小文字を区別しないファイルシステムでは、別の綴りでも同じファイルが動く。
+		return 'wp-comments-post.php' === strtolower( basename( $script_filename ) );
+	}
+
+	/**
+	 * Tells whether the current request is a comment submission (is_comment_post_script()). / いまのリクエストがコメントの投稿かを返す。
+	 *
+	 * @return bool Whether it is. / そうか。
+	 */
+	public static function is_comment_post_request() {
+		return self::is_comment_post_script( isset( $_SERVER['SCRIPT_FILENAME'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_FILENAME'] ) ) : '' );
+	}
+
+	/**
+	 * check_access_on_request() for a comment submission (docs/spec.md 5.2). / コメント投稿のときの check_access_on_request()（docs/spec.md 5.2）。
+	 *
+	 * @return void
+	 */
+	public static function check_access_on_comment_post() {
+		if ( self::is_comment_post_request() ) {
+			self::check_access_on_request();
+		}
+	}
+
 	/*-------------------------------------------*/
 	/* Hooks / フック
 	/*-------------------------------------------*/
@@ -1444,13 +1570,23 @@ class ACGD_Access_Restriction {
 				}
 			}
 
+			// XML-RPC has no later access to judge: the password sign-in is the access, so BASIC is required here.
+			// XML-RPC には後から判定する機会が無い：パスワードでのログインがそのまま利用なので、ここで BASIC を求める。
+			if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST
+				&& in_array( self::MODE_BASIC, self::get_effective_modes( $user ), true )
+				&& ! ACGD_Basic_Auth::request_satisfies( $user ) ) {
+				self::log_denial( $user->ID, self::get_remote_addr(), 'basic' );
+
+				return ACGD_Invalid_Credentials::get_login_error();
+			}
+
 			/*
-			 * MODE_BASIC is never judged here, on purpose (docs/spec.md 5.3): unlike IP restriction, BASIC
-			 * authentication does not gate the WordPress login form itself. It is enforced afterwards, on the
+			 * Apart from XML-RPC above, MODE_BASIC is not judged here, on purpose (docs/spec.md 5.3): unlike IP
+			 * restriction, BASIC authentication does not gate the WordPress login form itself. It is enforced afterwards, on the
 			 * next access, by check_access_on_request() / filter_rest_authentication_errors(); a BASIC-mode
 			 * user's login succeeds normally here and is challenged for their BASIC credentials on the next
 			 * admin request instead.
-			 * MODE_BASIC はここでは意図的に判定しない（docs/spec.md 5.3）。IP 制限と違い、BASIC 認証は
+			 * 上の XML-RPC を除き、MODE_BASIC はここでは意図的に判定しない（docs/spec.md 5.3）。IP 制限と違い、BASIC 認証は
 			 * WordPress のログインフォーム自体を関門にしない。判定は次のアクセスで
 			 * check_access_on_request() / filter_rest_authentication_errors() が行う。BASIC モードの
 			 * ユーザーのログインはここでは普通に成功し、次の管理画面アクセスで BASIC の確認を求められる。
@@ -1575,25 +1711,25 @@ class ACGD_Access_Restriction {
 
 	/**
 	 * Judges IP restriction and BASIC authentication on every access after login, outside the REST API
-	 * (docs/spec.md 5.2, 5.3). Hooked to admin_init and template_redirect; see init() for why those two cover
-	 * the front end, admin screens, admin-ajax.php and admin-post.php.
+	 * (docs/spec.md 5.2, 5.3). Hooked to admin_init and template_redirect, and run before the main query by
+	 * check_access_before_query(); see init() for why these cover the front end, admin screens, admin-ajax.php and admin-post.php.
 	 * ログイン後の毎回のアクセスで、REST API 以外を対象に IP 制限と BASIC 認証を判定する
-	 * （docs/spec.md 5.2・5.3）。admin_init と template_redirect に掛ける。この2つがフロント・管理画面・
+	 * （docs/spec.md 5.2・5.3）。admin_init と template_redirect に掛け、メインクエリより前は check_access_before_query() から呼ぶ。これらがフロント・管理画面・
 	 * admin-ajax.php・admin-post.php をなぜ覆うかは init() を参照。
 	 *
-	 * An IP denial discards the whole session, exactly as before (docs/spec.md 5.2), and stops here: once
+	 * An IP denial discards the whole session (docs/spec.md 5.2), leaves an admin screen for the login screen
+	 * (leave_admin_screen()), and stops here: once
 	 * anonymous, there is nothing left of "this user's BASIC requirement" to check. A BASIC denial keeps the
-	 * session and, only when this is a plain navigation to an admin screen — not admin-ajax.php (excluded by
-	 * wp_doing_ajax()) and not admin-post.php (excluded by name: is_admin() and wp_doing_ajax() alone do not
-	 * tell it apart from a screen load, since DOING_AJAX is never defined for it either) — sends the visitor
+	 * session and, only when this is a plain navigation to an admin screen — not admin-ajax.php and not
+	 * admin-post.php (is_admin_screen()) — sends the visitor
 	 * to the confirmation screen instead of quietly rendering the page as anonymous (docs/spec.md 5.3,
 	 * "管理画面のときだけ確認画面へ送る"). Both excluded endpoints are driven by a script (an XHR call, a form
 	 * POST expecting its own redirect), not a person free to interact with a browser's native BASIC dialog.
-	 * IP の拒否は今までどおりセッションごと破棄し（docs/spec.md 5.2）、ここで終える：未ログインになった時点で、
+	 * IP の拒否はセッションごと破棄し（docs/spec.md 5.2）、管理画面の画面表示ならログイン画面へ移して
+	 * （leave_admin_screen()）、ここで終える：未ログインになった時点で、
 	 * もう「このユーザーの BASIC 要件」として確かめるものが無いため。BASIC の拒否はセッションを残し、
-	 * 素の管理画面ナビゲーションのとき——admin-ajax.php は wp_doing_ajax() で除外、admin-post.php は
-	 * 名前で除外（DOING_AJAX がこちらでも定義されないため、is_admin() と wp_doing_ajax() だけでは
-	 * 画面表示と区別できない）——だけ、黙って未ログインの画面を出す代わりに確認画面へ送る
+	 * 素の管理画面ナビゲーションのとき——admin-ajax.php と admin-post.php は除く
+	 * （is_admin_screen()）——だけ、黙って未ログインの画面を出す代わりに確認画面へ送る
 	 * （docs/spec.md 5.3「管理画面のときだけ確認画面へ送る」）。除外する2つはどちらもスクリプト駆動
 	 * （XHR 呼び出し・自前のリダイレクトを期待するフォーム POST）で、ブラウザのネイティブな BASIC
 	 * ダイアログを操作できる人がその場にいるとは限らない。
@@ -1624,6 +1760,7 @@ class ACGD_Access_Restriction {
 			if ( in_array( self::MODE_IP, $modes, true ) && ! self::is_ip_allowed_for_user( $user->ID, $remote ) ) {
 				self::log_denial( $user->ID, $remote, 'session' );
 				self::destroy_current_session_and_continue();
+				self::leave_admin_screen();
 				return;
 			}
 
@@ -1654,8 +1791,7 @@ class ACGD_Access_Restriction {
 
 				// See the method docblock for why admin-ajax.php and admin-post.php are excluded.
 				// admin-ajax.php・admin-post.php を除く理由はメソッドの docblock を参照。
-				$script = isset( $_SERVER['SCRIPT_NAME'] ) ? basename( sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_NAME'] ) ) ) : '';
-				if ( is_admin() && ! wp_doing_ajax() && 'admin-post.php' !== $script ) {
+				if ( self::is_admin_screen_request() ) {
 					ACGD_Basic_Auth::redirect_to_challenge();
 					// redirect_to_challenge() always exits; nothing after this line runs.
 				}

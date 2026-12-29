@@ -906,6 +906,11 @@ class ACGD_Basic_Auth {
 		if ( false === self::$matched_user ) {
 			wp_get_current_user(); // Forces determine_current_user, and therefore maybe_strip_own_header(), to run. / determine_current_user、つまり maybe_strip_own_header() を強制的に動かす。
 		}
+		// Core never applies determine_current_user on XML-RPC, so match here if it did not run.
+		// XML-RPC では本体が determine_current_user を呼ばないので、動いていなければここで照合する。
+		if ( false === self::$matched_user ) {
+			self::maybe_strip_own_header( false );
+		}
 
 		return false === self::$matched_user ? null : self::$matched_user;
 	}

@@ -32,7 +32,7 @@ ETBS Account Guard closes these places. Each one can be turned on or off from Se
 On the Access Restriction tab of Settings > ETBS Account Guard, you can require an IP address check for a role, for a specific user, or both. The **administrator** role itself is always unrestricted; a specific administrator can still be restricted from their own user edit screen. A user's own setting always wins over their role's setting, and a user held to more than one requirement (through more than one role) must satisfy all of them.
 
 * **At login** (wp-login.php, XML-RPC, and anything that authenticates a username and password) – a restricted account connecting from an address not on its allowed list is refused with the same message as a wrong password; the reason is never revealed. This is judged after any CAPTCHA plugin (such as SiteGuard WP Plugin) has already run, so a CAPTCHA failure and an IP restriction never look different from each other.
-* **On every later request** (the admin screens, admin-ajax.php, admin-post.php, the front end and the REST API) – a restricted account connecting from a disallowed address has only that one session discarded; the request continues as if signed out. Nothing is blocked with an error page, so public pages and forms that do not require sign-in keep working normally.
+* **On every later request** (the admin screens, admin-ajax.php, admin-post.php, the front end and the REST API) – a restricted account connecting from a disallowed address has only that one session discarded; the request continues as if signed out. Admin screens go to login; public pages and forms that do not require sign-in keep working normally.
 * **Application passwords** are turned off for a restricted user, checked again on every REST API request.
 * The IP list combines one site-wide list with any addresses added just for one user. Each line is a single IPv4 or IPv6 address or a range in CIDR notation; text after `#` is a note. Only the address the server itself sees for the connection (`REMOTE_ADDR`) is used; headers such as `X-Forwarded-For` are never read, since a visitor can set those themselves.
 * Saving the Access Restriction tab, or a user's own restriction on their user edit screen, is refused (with an explanation) if it would leave no unrestricted administrator (or other user who can manage options), if it would lock out the very access you are saving from, or (for BASIC authentication, see below) if a user who would end up in that mode has not set their own credentials yet.
@@ -177,6 +177,10 @@ Unlike this filter, `acgd_two_step_session_exempt` is asked on every request and
 
 No. They keep working for the REST API and XML-RPC without a code, and can only be created while signed in. From WordPress 7.2, the user receives an email when an application password is created for their account.
 
+= Can a user in BASIC authentication mode sign in through XML-RPC? =
+
+Only if the XML-RPC client also sends that user's BASIC authentication ID and password with the request. Without them the sign-in is refused with the same message as a wrong password.
+
 = Does it work on multisite? =
 
 Two-Step Verification is not available on multisite: the login cookie can be shared across the network, so a site without it would let people in. The other features work as before.
@@ -196,6 +200,10 @@ When the server (or another plugin) asks for its own BASIC sign-in on the same a
 == Changelog ==
 
 * [ New Feature ] Added the `acgd_two_step_trusted_sign_in` filter, which lets code on your site accept certain external sign-ins without a verification code. Nothing changes unless code uses it.
+* [ Bug Fix ] When a session is signed out on an admin screen, the browser is now sent to the login screen.
+* [ Bug Fix ] On public pages, the session and BASIC authentication checks now run before the page content is loaded.
+* [ Bug Fix ] The session and BASIC authentication checks now also apply when a comment is submitted.
+* [ Bug Fix ] XML-RPC sign-ins of a user in BASIC authentication mode now require that user's BASIC credentials.
 
 = 1.4.0 =
 * [ New Feature ] Added the Hardening tab, which turns off the random post address of WordPress 7.2 (`/random/`) by default. To use the address, uncheck it on the tab.
